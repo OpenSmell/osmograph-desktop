@@ -1189,34 +1189,20 @@
       padding: 4px 8px; border-top: var(--hairline) solid var(--border);
       border-bottom: var(--hairline) solid var(--border); background: var(--bg-1);
     }
-    .vial-ribbon-label {
-      flex: none; font-family: var(--font-mono); font-size: 8px; letter-spacing: .1em;
-      text-transform: uppercase; color: var(--text-3);
-    }
-    .vial-ribbon #vialHomeBody { flex: 1; min-width: 0; }
-    .vial-ribbon .vial-home-card {
-      display: flex; align-items: center; gap: 10px; padding: 0 0 0 7px;
-      background: transparent; border: none; border-left: 2px solid var(--border-strong);
-      min-height: 22px;
-    }
-    .vial-ribbon .vial-home-card.attention { border-left-color: var(--red); }
-    .vial-ribbon .vial-home-card.warming { border-left-color: var(--yellow); }
-    .vial-ribbon .vial-home-top { flex: none; flex-direction: column; align-items: flex-start; gap: 0; margin: 0; }
-    .vial-ribbon .vial-home-state { font-size: 8px; line-height: 1.25; }
-    .vial-ribbon .vial-home-headline { flex: 0 1 230px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .vial-ribbon .vial-home-detail { display: none; }
-    .vial-ribbon .vial-home-metrics { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; margin: 0; }
-    .vial-ribbon .vial-home-metric { display: flex; align-items: baseline; gap: 4px; padding: 0; border: none; min-width: 0; }
-    .vial-ribbon .vial-home-metric .k { font-size: 8px; white-space: nowrap; }
-    .vial-ribbon .vial-home-metric .v { font-size: 10px; }
-    .vial-ribbon .vial-home-actions { flex: none; flex-wrap: nowrap; margin: 0; }
-    .vial-ribbon .vial-home-actions .mini-btn { padding: 2px 6px; font-size: 8.5px; }
-    .vial-ribbon .vial-home-limit { display: none; }
-    .vial-ribbon .vial-home-empty { display: flex; align-items: center; gap: 8px; font-size: 10px; }
-    .vial-ribbon .vial-home-empty button { margin-top: 0; }
     .vial-home-bar { display: flex; align-items: center; gap: 10px; min-width: 0; width: 100%; }
     .vial-home-bar .vial-takeover-fill { flex: 1; }
     .vial-home-bar-note { font-family: var(--font-mono); font-size: 8px; color: var(--text-3); white-space: nowrap; }
+    .vial-beta-banner {
+      display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+      background: var(--yellow-dim); border: var(--hairline) solid var(--yellow);
+      color: var(--text-1); font-size: 10px; line-height: 1.4; margin-bottom: 8px;
+    }
+    .vial-beta-label {
+      font-family: var(--font-mono); font-size: 8px; font-weight: 700;
+      letter-spacing: 0.08em; text-transform: uppercase; color: var(--yellow);
+      flex: none;
+    }
+    .vial-beta-text { flex: 1; }
     /* Takeover: the Vial's Home view replaces the instrument, never sits under it. */
     #panel-dashboard.vial-takeover .dashboard { display: none; }
     .vial-takeover {
@@ -4257,9 +4243,9 @@
                 </div>
               </div>
             </div>
-            <div class="vial-ribbon" id="vialHomeSection">
-              <span class="vial-ribbon-label">Active Vial</span>
-              <div id="vialHomeBody"></div>
+            <div class="vial-beta-banner">
+              <span class="vial-beta-label">⚠ Vials in Development</span>
+              <span class="vial-beta-text">Vial workspaces are under active development — units, calibration curves, and detection thresholds are not yet lab-grade. Use for exploration and prototyping, not for safety decisions.</span>
             </div>
             <div class="dock" id="underDock">
               <div class="dock-grip" id="dockGrip" role="separator" aria-orientation="horizontal" aria-label="Resize the measured response strip" tabindex="0" title="Drag to resize · double-click to collapse"></div>

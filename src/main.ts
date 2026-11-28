@@ -6133,19 +6133,16 @@ function buildSmellCards(): void {
   const mixtures = sessions.filter(isMixture).length;
   function looksConcatenatedSubstance(s: string): boolean {
     const t = s.trim();
-    if (!t || t.includes(' ') || t.includes('_') || t.includes('-') || t.includes('+')) return false;
-    if (t.length < 10 || t.length > 60) return false;
-    const upper = (t.match(/[A-Z]/g) || []).length;
-    const lower = (t.match(/[a-z]/g) || []).length;
-    if (upper >= 3 && lower >= t.length / 4) return true;
-    // Also catch long mixed case runs with no separators
-    if (upper >= 2 && lower >= 5 && t.length > 15) return true;
-    return false;
+    if (!t) return false;
+    // Two or more capitalized words = likely concatenated substances
+    // e.g. "Garlic50Banana50", "Garlic 50 Banana 50", "CoffeeBeans"
+    const wordParts = t.match(/[A-Z][a-z]+/g);
+    if (!wordParts || wordParts.length < 2) return false;
+    return wordParts.length >= 2;
   }
   function splitConcatenatedSubstance(s: string): string {
     const t = s.trim();
-    if (t.includes(' ') || t.includes('_') || t.includes('-')) return t;
-    const re = /[A-Z][a-z]+|\d+[A-Za-z]+/g;
+    const re = /[A-Z][a-z]+/g;
     const parts = t.match(re);
     if (parts && parts.length >= 2) {
       return parts.join(' ');
