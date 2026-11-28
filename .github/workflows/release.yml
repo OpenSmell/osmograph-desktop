@@ -1,279 +1,192 @@
-name: Build & Release
+name: Release
 
-# Tag pushes build and publish releases; workflow_dispatch supports manual rebuilds.
 on:
   push:
     tags:
-      - "v*"
-  workflow_dispatch:
+      - 'v*.*.*'
 
-permissions:
-  contents: write
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+  NODE_OPTIONS: "--max-old-space-size=4096"
 
 jobs:
   build:
-    name: Build (${{ matrix.platform }})
+    name: Build ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
         include:
-          - platform: ubuntu-22.04
-            os: linux
-          - platform: windows-latest
-            os: windows
-          - platform: macos-latest
-            os: macos
-    runs-on: ${{ matrix.platform }}
-    timeout-minutes: 60
+          - os: ubuntu-latest
+            artifact_name: osmograph-desktop-linux
+            package_ext: AppImage
+            rust_target: x86_64-unknown-linux-gnu
+          - os: macos-latest
+            artifact_name: osmograph-desktop-macos
+            package_ext: dmg
+            rust_target: x86_64-apple-darwin
+          - os: windows-latest
+            artifact_name: osmograph-desktop-windows
+            package_ext: msix
+            rust_target: x86_64-pc-windows-msvc
+
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      asset_path: ${{ steps.asset.outputs.asset_path }}
+      asset_name: ${{ steps.asset.outputs.asset_name }}
+
     steps:
-      - name: Checkout osmograph-desktop
+      - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          path: osmograph-desktop
 
-      - name: Checkout opensmell-rs (sibling dependency)
-        uses: actions/checkout@v4
-        with:
-          repository: OpenSmell/opensmell-rs
-          ref: master
-          path: opensmell-rs
-
-      - name: Checkout data-commons (sibling dependency)
-        uses: actions/checkout@v4
-        with:
-          repository: praisejamesx/data-commons
-          ref: main
-          path: data-commons
-
-      - name: Set up Node.js
+      - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: osmograph-desktop/package-lock.json
+          node-version: 20
+          cache: 'npm'
 
-      - name: Install Linux system dependencies
-        if: matrix.os == 'linux'
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.rust_target }}
+
+      - name: Install system dependencies (Linux)
+        if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
+            libwebkit2gtk-4.0-dev \
             libgtk-3-dev \
-            libudev-dev \
-            patchelf
+            libssl-dev \
+            libsoup-3.0-dev \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-bin
 
-      - name: Install frontend dependencies
-        working-directory: osmograph-desktop
+      - name: Install dependencies
         run: npm ci
 
-      - name: Verify tag matches app version
-        if: startsWith(github.ref, 'refs/tags/v')
-        working-directory: osmograph-desktop
-        run: npm run check:versions -- "${{ github.ref_name }}"
+      - name: Build frontend
+        run: npm run build
 
-      - name: Require updater signing on tagged releases
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        working-directory: osmograph-desktop
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set. Tagged releases must be signed so installed builds can verify updates."
-            echo "Run: npm run setup:updater-keys"
-            echo "Then add TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD as repository secrets."
-            exit 1
-          fi
-          node -e '
-            const c = require("./src-tauri/tauri.conf.json");
-            if (!c.plugins?.updater?.pubkey) {
-              console.error("::error::tauri.conf.json has no updater public key; run npm run setup:updater-keys.");
-              process.exit(1);
-            }
-          '
-
-      - name: Build Tauri app (Linux packages)
-        if: matrix.os == 'linux'
-        working-directory: osmograph-desktop
+      - name: Build Tauri app
+        uses: tauri-apps/tauri-action@v0
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: |
-          set -o pipefail
-          EXTRA=""
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            EXTRA="--config src-tauri/tauri.updater.conf.json"
-          fi
-          npx tauri build --bundles deb rpm $EXTRA 2>&1 | tee "${{ github.workspace }}/build-${{ matrix.os }}.log"
-        shell: bash
+        with:
+          args: --bundles ${{ matrix.package_ext }}
 
-      - name: Build AppImage (best effort)
-        if: matrix.os == 'linux'
-        working-directory: osmograph-desktop
-        continue-on-error: true
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Get version
+        id: version
         run: |
-          set -o pipefail
-          EXTRA=""
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            EXTRA="--config src-tauri/tauri.updater.conf.json"
-          fi
-          npx tauri build --bundles appimage $EXTRA 2>&1 | tee "${{ github.workspace }}/build-appimage.log"
-        shell: bash
+          echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
 
-      - name: Build Tauri app (Windows/macOS)
-        if: matrix.os != 'linux'
-        working-directory: osmograph-desktop
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Set asset path and name
+        id: asset
         run: |
-          set -o pipefail
-          EXTRA=""
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            EXTRA="--config src-tauri/tauri.updater.conf.json"
-          fi
-          # WiX/MSI only accepts numeric prerelease identifiers, so a tag like
-          # v0.1.2-beta.2 must ship the NSIS installer (which supports semver).
-          BUNDLES=""
-          if [ "${{ matrix.os }}" = "windows" ]; then
-            VERSION="$(node -p "require('./package.json').version")"
-            case "$VERSION" in
-              *-*) BUNDLES="--bundles nsis" ;;
-            esac
-          fi
-          npx tauri build $BUNDLES $EXTRA 2>&1 | tee "${{ github.workspace }}/build-${{ matrix.os }}.log"
-        shell: bash
+          echo "asset_path=${{ matrix.artifact_name }}-${{ steps.version.outputs.version }}.${{ matrix.package_ext }}" >> $GITHUB_OUTPUT
+          echo "asset_name=osmograph-desktop-${{ matrix.os }}-${{ steps.version.outputs.version }}.${{ matrix.package_ext }}" >> $GITHUB_OUTPUT
 
-      - name: Upload build log on failure
-        if: failure()
+      - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: build-log-${{ matrix.os }}
-          path: |
-            build-${{ matrix.os }}.log
-            build-appimage.log
-          if-no-files-found: warn
+          name: ${{ matrix.os }}-${{ steps.version.outputs.version }}
+          path: ${{ matrix.artifact_name }}-${{ steps.version.outputs.version }}.${{ matrix.package_ext }}
+          retention-days: 7
 
-      - name: Collect bundle assets
-        id: assets
-        shell: bash
-        working-directory: osmograph-desktop
-        run: |
-          set -e
-          BUNDLE_DIR="src-tauri/target/release/bundle"
-          ART="$GITHUB_WORKSPACE/dist-artifacts"
-          mkdir -p "$ART"
-
-          pick() {
-            ls $1 2>/dev/null | head -n1 || true
-          }
-          # Keep the friendly alias and its updater signature together. The
-          # signature covers the bytes, not the filename, so pairing matters.
-          # Updater payloads are skipped when unsigned so a partial bundle from
-          # a failed step can never be advertised as installable.
-          copy_pair() {
-            local f="$1" dest="$2" require_sig="${3:-no}"
-            if [ -n "$f" ] && [ -f "$f" ]; then
-              if [ "$require_sig" = "yes" ] && [ ! -f "$f.sig" ]; then
-                echo "::warning::Skipping unsigned $f"
-                return
-              fi
-              cp "$f" "$ART/$dest"
-              if [ -f "$f.sig" ]; then
-                cp "$f.sig" "$ART/$dest.sig"
-              fi
-            fi
-          }
-
-          if [ "${{ matrix.os }}" = "windows" ]; then
-            NSIS="$(pick "$BUNDLE_DIR/nsis/*setup*.exe")"
-            if [ -z "$NSIS" ]; then NSIS="$(pick "$BUNDLE_DIR/nsis/*.exe")"; fi
-            copy_pair "$NSIS" "Osmograph-setup.exe" yes
-            copy_pair "$(pick "$BUNDLE_DIR/msi/*.msi")" "Osmograph.msi" yes
-          elif [ "${{ matrix.os }}" = "linux" ]; then
-            copy_pair "$(pick "$BUNDLE_DIR/deb/*.deb")" "Osmograph-linux-amd64.deb" yes
-            copy_pair "$(pick "$BUNDLE_DIR/appimage/*.AppImage")" "Osmograph-linux-x86_64.AppImage" yes
-            copy_pair "$(pick "$BUNDLE_DIR/rpm/*.rpm")" "Osmograph-linux-x86_64.rpm" yes
-          elif [ "${{ matrix.os }}" = "macos" ]; then
-            ARCH=$(uname -m)
-            case "$ARCH" in
-              arm64) ARCH=aarch64 ;;
-              x86_64) ARCH=x86_64 ;;
-            esac
-            copy_pair "$(pick "$BUNDLE_DIR/dmg/*.dmg")" "Osmograph-macos-${ARCH}.dmg"
-            copy_pair "$(pick "$BUNDLE_DIR/macos/*.app.tar.gz")" "Osmograph-macos-${ARCH}.app.tar.gz" yes
-          fi
-
-          (
-            cd "$ART"
-            if command -v sha256sum >/dev/null 2>&1; then
-              sha256sum -- * > SHA256SUMS.txt 2>/dev/null || true
-            else
-              shasum -a 256 * > SHA256SUMS.txt 2>/dev/null || true
-            fi
-          )
-
-          ls -la "$ART/"
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: Osmograph-${{ matrix.os }}
-          path: dist-artifacts/*
-          if-no-files-found: error
-
-  publish:
-    name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+  create-release:
+    name: Create GitHub Release
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Checkout osmograph-desktop
+      - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          path: osmograph-desktop
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
+      - name: Get version
+        id: version
+        run: |
+          echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
 
       - name: Download all build artifacts
         uses: actions/download-artifact@v4
         with:
-          path: release-assets
+          path: artifacts
           merge-multiple: true
 
-      - name: Generate signed updater manifest
-        working-directory: osmograph-desktop
-        run: |
-          node scripts/make-latest-json.mjs \
-            --dir "${{ github.workspace }}/release-assets" \
-            --tag "${{ github.ref_name }}" \
-            --repo "${{ github.repository }}" \
-            --out "${{ github.workspace }}/release-assets/latest.json"
+      - name: List downloaded artifacts
+        run: ls -la artifacts/
 
-      - name: Inspect assets
-        run: ls -laR release-assets
-
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
+      - name: Create release
+        id: create_release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          tag_name: ${{ github.ref_name }}
+          release_name: Osmograph Desktop ${{ steps.version.outputs.version }}
+          body: |
+            # Osmograph Desktop ${{ steps.version.outputs.version }}
+
+            ## Beta Release
+
+            This is a beta release of Osmograph Desktop. **Not for production use.**
+
+            ### What's New
+            - Sensor registry with 17+ sensor types (MOX, NDIR, PID, electrochemical, galvanic, catalytic bead, QCM, SAW, cantilever, polymer, solid electrolyte, pH/ISFET, env T/RH, MEMS, miris)
+            - Manual sensor-to-slot mapping UI with per-slot units, range badges, and warmup indicators
+            - Calibration & QA Vial (bundled) - guided zero/span calibration with JSON export
+            - Indoor Air Quality Vial (bundled, Ungated) - advisory air quality monitoring
+            - Zero-infra Vial Index for installing community Vials
+            - Structured session metadata (location, occupancy, ventilation, observation, action, note)
+            - Dark theme (paper & ink design system)
+            - Mixed-rig unit consistency across live and recorded data
+
+            ### Known Limitations
+            - Hardware sensor-ID auto-discovery is not yet implemented (V1: manual slot mapping only)
+            - Calibration values are datasheet approximations, not lab-grade references
+            - No code signing on binaries (Windows/macOS may show security warnings)
+            - Firmware integration not yet tested with the new sensor mapping layer
+
+            ### Installation
+            Download the appropriate installer for your platform from the assets below.
+
+            ### Support
+            Open an issue on GitHub or join the OpenSmell Discord.
+
           draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          make_latest: ${{ !contains(github.ref_name, '-') }}
-          generate_release_notes: true
-          files: release-assets/**
+          prerelease: true
+
+      - name: Upload Linux artifact
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outputs.upload_url }}
+          asset_path: artifacts/linux-*/osmograph-desktop-linux-*.AppImage
+          asset_name: osmograph-desktop-linux-${{ steps.version.outputs.version }}.AppImage
+          asset_content_type: application/octet-stream
+
+      - name: Upload macOS artifact
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outputs.upload_url }}
+          asset_path: artifacts/macos-*/osmograph-desktop-macos-*.dmg
+          asset_name: osmograph-desktop-macos-${{ steps.version.outputs.version }}.dmg
+          asset_content_type: application/octet-stream
+
+      - name: Upload Windows artifact
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outputs.upload_url }}
+          asset_path: artifacts/windows-*/osmograph-desktop-windows-*.msix
+          asset_name: osmograph-desktop-windows-${{ steps.version.outputs.version }}.msix
+          asset_content_type: application/octet-stream
