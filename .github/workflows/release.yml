@@ -82,16 +82,14 @@ jobs:
           echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
 
       - name: List build artifacts
-        run: ls -la *.AppImage *.dmg *.msix 2>/dev/null || true
+        run: find . -name "*${{ matrix.package_ext }}" -o -name "*.deb" -o -name "*.rpm" | head -20
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.os }}-${{ steps.version.outputs.version }}
           path: |
-            osmograph-desktop-linux-*.AppImage
-            osmograph-desktop-macos-*.dmg
-            osmograph-desktop-windows-*.msix
+            target/release/bundle/*
           retention-days: 7
 
   create-release:
@@ -115,7 +113,7 @@ jobs:
           path: artifacts
 
       - name: List downloaded artifacts
-        run: ls -la artifacts/
+        run: find artifacts -type f | head -20
 
       - name: Create release
         id: create_release
@@ -162,7 +160,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: artifacts/linux-*/osmograph-desktop-linux-*.AppImage
+          asset_path: artifacts/linux-*/target/release/bundle/*/osmograph-desktop-*.AppImage
           asset_name: osmograph-desktop-linux-${{ steps.version.outputs.version }}.AppImage
           asset_content_type: application/octet-stream
 
@@ -172,7 +170,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: artifacts/macos-*/osmograph-desktop-macos-*.dmg
+          asset_path: artifacts/macos-*/target/release/bundle/*/osmograph-desktop-*.dmg
           asset_name: osmograph-desktop-macos-${{ steps.version.outputs.version }}.dmg
           asset_content_type: application/octet-stream
 
@@ -182,6 +180,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: artifacts/windows-*/osmograph-desktop-windows-*.msix
+          asset_path: artifacts/windows-*/target/release/bundle/*/osmograph-desktop-*.msix
           asset_name: osmograph-desktop-windows-${{ steps.version.outputs.version }}.msix
           asset_content_type: application/octet-stream
