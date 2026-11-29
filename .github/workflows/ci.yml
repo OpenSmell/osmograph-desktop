@@ -63,6 +63,6 @@ jobs:
       - name: Verify build output
         run: |
           test -f dist/index.html
-          test -f dist/assets/index-*.js
+          test -n "$(ls dist/assets/index-*.js 2>/dev/null)"
           echo "Build artifacts verified"
 

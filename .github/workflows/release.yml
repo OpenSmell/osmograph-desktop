@@ -273,7 +273,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          # GitHub excludes prereleases from /releases/latest, but the Tauri
+          # updater endpoint resolves through that route. Keep the beta as the
+          # latest release so installed builds can actually find this update.
+          prerelease: false
           make_latest: true
           generate_release_notes: true
           files: release-assets/**
