@@ -97,6 +97,14 @@ export function normalizeSlot(
   let stateVal: 'warming' | 'ready' | 'fault' = 'ready'
   if (problems.length > 0) stateVal = 'fault'
 
+  // Cycle-phase gating: features are only meaningful during HOLD. During
+  // intake values are being drawn into the chamber; during purge values are
+  // recovering. Mark both as warming so the AQI/detector pipeline doesn't
+  // act on unstable readings.
+  if (cyclePhase === 'intake' || cyclePhase === 'purge') {
+    stateVal = 'warming'
+  }
+
   const normalized = handler.normalize(
     index,
     raw ?? {},

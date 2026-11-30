@@ -206,43 +206,70 @@
     return null;
   }
 
-  function scoreFromCO2(v) {
-    if (v == null) return null;
-    if (v <= 800) return 95;
-    if (v <= 1000) return 85;
-    if (v <= 1200) return 72;
-    if (v <= 1500) return 55;
-    if (v <= 2000) return 38;
-    return 20;
-  }
-  function scoreFromVOC(v, unit) {
-    if (v == null) return null;
-    var u = (unit || "").toLowerCase();
-    if (u.indexOf("ppb") >= 0 || u.indexOf("ug/m3") >= 0 || u.indexOf("µg/m3") >= 0) {
-      if (v <= 150) return 92; if (v <= 300) return 78; if (v <= 500) return 62; if (v <= 1000) return 42; return 25;
-    }
-    var a = Math.abs(v);
-    if (a <= 0.2) return 90; if (a <= 0.5) return 75; if (a <= 1.0) return 60; if (a <= 2.0) return 45; return 30;
-  }
-  function scoreFromPM(v) {
-    if (v == null) return null;
-    if (v <= 5) return 95; if (v <= 12) return 82; if (v <= 35) return 62; if (v <= 55) return 42; return 22;
-  }
-  function scoreFromRH(v) {
-    if (v == null) return null;
-    if (v >= 30 && v <= 50) return 92;
-    if (v >= 25 && v <= 60) return 78;
-    if (v >= 20 && v <= 70) return 60;
-    return 40;
+  // EPA breakpoint tables (40 CFR Part 58, Appendix G, Table 2 / Equation 1).
+  // Only criteria pollutants produce an AQI sub-index. CO2, VOC, Temp, RH
+  // are context/change-detection only and never feed an AQI.
+  var EPA_SEGMENTS = {
+    'pm25-24h': [
+      { loConc: 0.0, hiConc: 9.0, loAqi: 0, hiAqi: 50 },
+      { loConc: 9.1, hiConc: 35.4, loAqi: 51, hiAqi: 100 },
+      { loConc: 35.5, hiConc: 55.4, loAqi: 101, hiAqi: 150 },
+      { loConc: 55.5, hiConc: 125.4, loAqi: 151, hiAqi: 200 },
+      { loConc: 125.5, hiConc: 225.4, loAqi: 201, hiAqi: 300 },
+    ],
+    'pm10-24h': [
+      { loConc: 0, hiConc: 54, loAqi: 0, hiAqi: 50 },
+      { loConc: 55, hiConc: 154, loAqi: 51, hiAqi: 100 },
+      { loConc: 155, hiConc: 254, loAqi: 101, hiAqi: 150 },
+      { loConc: 255, hiConc: 354, loAqi: 151, hiAqi: 200 },
+      { loConc: 355, hiConc: 424, loAqi: 201, hiAqi: 300 },
+    ],
+  };
+  var TRUNCATION_DECIMALS = { pm25: 1, pm10: 0 };
+
+  function epaTruncate(value, decimals) {
+    var scale = Math.pow(10, decimals);
+    return Math.trunc(value * scale + 1e-9) / scale;
   }
 
-  function overallBand(score) {
-    if (score == null) return { label: "NO DATA", color: cssVar("--dim"), note: "Advisory score from available channels. Not official EPA AQI." };
-    if (score >= 85) return { label: "GOOD", color: cssVar("--green"), note: "Available sensors look stable. Keep context and ventilation in view." };
-    if (score >= 70) return { label: "FAIR", color: cssVar("--cyan"), note: "Minor drift or comfort issue. Watch trends and sources." };
-    if (score >= 55) return { label: "WATCH", color: cssVar("--yellow"), note: "Consider ventilation or source inspection." };
-    if (score >= 40) return { label: "POOR", color: "#ff9f43", note: "Take action: ventilate, inspect sources, confirm with primary measurements." };
-    return { label: "ALERT", color: cssVar("--red"), note: "High concern from available sensors. Follow safety procedure; this is not a life-safety system." };
+  function epaSubIndex(pollutant, period, value, unit) {
+    var u = (unit || "").toLowerCase();
+    var isMass = (u === 'ug/m3' || u === 'mg/m3' || u === 'µg/m3' || u === 'ug/m³' || u === 'mg/m³');
+    if (!isMass) return null;
+    var conc = value;
+    if (u === 'mg/m3' || u === 'mg/m³') conc = value * 1000;
+    var key = pollutant === 'pm25' ? 'pm25-24h' : pollutant === 'pm10' ? 'pm10-24h' : null;
+    if (!key || !EPA_SEGMENTS[key]) return null;
+    var segments = EPA_SEGMENTS[key];
+    var decimals = TRUNCATION_DECIMALS[pollutant];
+    var t = epaTruncate(conc, decimals);
+    var first = segments[0];
+    var last = segments[segments.length - 1];
+    if (t < first.loConc) return { aqi: first.loAqi, category: epaCategory(first.loAqi) };
+    if (t > last.hiConc) return null;
+    var seg = segments.find(function (e) { return t >= e.loConc && t <= e.hiConc; });
+    if (!seg) return null;
+    var raw = ((t - seg.loConc) / (seg.hiConc - seg.loConc)) * (seg.hiAqi - seg.loAqi) + seg.loAqi;
+    return { aqi: Math.round(raw), category: epaCategory(Math.round(raw)) };
+  }
+
+  function epaCategory(aqi) {
+    if (aqi <= 50) return 'Good';
+    if (aqi <= 100) return 'Moderate';
+    if (aqi <= 150) return 'Unhealthy for Sensitive Groups';
+    if (aqi <= 200) return 'Unhealthy';
+    if (aqi <= 300) return 'Very Unhealthy';
+    return 'Hazardous';
+  }
+
+  function epaOverallBand(aqi) {
+    if (aqi == null) return { label: 'NO DATA', color: cssVar('--dim'), note: 'No criteria-pollutant pathway computable. Not official EPA AQI.' };
+    if (aqi <= 50) return { label: 'GOOD', color: cssVar('--green'), note: 'AQI 0–50. Air quality is satisfactory.' };
+    if (aqi <= 100) return { label: 'MODERATE', color: cssVar('--cyan'), note: 'AQI 51–100. Acceptable for most people.' };
+    if (aqi <= 150) return { label: 'UNHEALTHY FOR SENSITIVE GROUPS', color: cssVar('--yellow'), note: 'AQI 101–150. Members of sensitive groups may experience effects.' };
+    if (aqi <= 200) return { label: 'UNHEALTHY', color: '#ff9f43', note: 'AQI 151–200. Everyone may begin to experience effects.' };
+    if (aqi <= 300) return { label: 'VERY UNHEALTHY', color: cssVar('--red'), note: 'AQI 201–300. Health alert: everyone may experience serious effects.' };
+    return { label: 'HAZARDOUS', color: cssVar('--red'), note: 'AQI 301–500. Health warnings of emergency conditions.' };
   }
 
   function pushEvent(level, message) {
@@ -306,7 +333,8 @@
       if (temp.value < 18 || temp.value > 27) items.push("Temperature is outside a common comfort range; interpret sensor trends with context.");
     }
     if (pm && pm.value != null) {
-      if (pm.value > 35) { items.push("Particulate reading is elevated. Reduce source exposure and confirm with a calibrated PM instrument if needed."); stamp = "action"; }
+      if (pmSub && pmSub.aqi >= 151) { items.push("Particulate AQI is " + pmSub.category + ". Reduce source exposure and confirm with a calibrated PM instrument if needed."); stamp = "action"; }
+      else if (pmSub && pmSub.aqi >= 101) { items.push("Particulate AQI is " + pmSub.category + ". Members of sensitive groups may experience effects."); }
     }
     if (snapshot.anomaly && snapshot.anomaly.state === "critical") {
       main = "<strong>Sustained anomaly detected.</strong> Check ventilation and sources, then confirm with primary measurements before making safety claims.";
@@ -314,8 +342,8 @@
     } else if (snapshot.anomaly && snapshot.anomaly.state === "warning") {
       main = "<strong>Change detected.</strong> Review recent sources, occupancy, and ventilation; the array indicates change, not chemical identity.";
       if (stamp !== "alert") stamp = "watch";
-    } else if (score != null && score >= 85) {
-      main = "<strong>Available sensors look stable.</strong> Continue logging context so changes are interpretable.";
+    } else if (score != null && score <= 50) {
+      main = "<strong>Available sensors look stable.</strong> AQI is Good. Continue logging context so changes are interpretable.";
     }
     if (!items.length) items.push("No specific advisory beyond normal monitoring.");
     return { main: main, items: items.slice(0, 4), stamp: stamp };
@@ -344,15 +372,13 @@
     var pm = findChannel(snapshot, series, ["pm", "pm25", "pm10", "particulate"]);
 
     var scores = [];
-    var sCo2 = co2 ? scoreFromCO2(co2.value) : null; if (sCo2 != null) scores.push(sCo2);
-    var sVoc = voc ? scoreFromVOC(voc.value, voc.ch.unit) : null; if (sVoc != null) scores.push(sVoc);
-    var sPm = pm ? scoreFromPM(pm.value) : null; if (sPm != null) scores.push(sPm);
-    var sRh = rh ? scoreFromRH(rh.value) : null; if (sRh != null) scores.push(sRh * 0.5); // comfort/context, lower weight
-    var score = scores.length ? scores.reduce(function (a, b) { return a + b; }, 0) / scores.length : null;
+    var pmSub = pm ? epaSubIndex(pm.kind, '24h', pm.value, pm.ch.unit) : null;
+    if (pmSub) scores.push(pmSub.aqi);
+    var score = scores.length ? Math.max.apply(null, scores) : null;
     if (snapshot.anomaly && snapshot.anomaly.state === "critical") score = score == null ? 30 : Math.min(score, 35);
     else if (snapshot.anomaly && snapshot.anomaly.state === "warning") score = score == null ? 55 : Math.min(score, 60);
 
-    var band = overallBand(score);
+    var band = epaOverallBand(score);
     byId("aqScore").textContent = score == null ? "--" : String(Math.round(score));
     byId("aqBand").textContent = band.label;
     byId("aqBand").style.color = band.color;
