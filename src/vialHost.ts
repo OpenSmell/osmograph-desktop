@@ -21,6 +21,16 @@ export interface HostChannel {
   kind: string;
   unit?: string;
   health?: 'ok' | 'stuck' | 'saturated' | 'noisy' | 'unknown';
+  // Normalized feature value from the sensor-type handler (ΔR/R₀, ΔC, Δf,
+  // ΔpH, Δindex, or raw). Computed from calibration + raw ADC counts, not
+  // raw ADC counts themselves. Vials should use featureValue + EPA/WHO
+  // breakpoints, not raw ADC with arbitrary thresholds.
+  feature?: number | null;
+  featureKind?: string | null;
+  featureUnit?: string | null;
+  rawValue?: number | null;
+  baseline?: number | null;
+  featureQuality?: 'ok' | 'warming' | 'dead' | 'saturated' | 'uncalibrated' | null;
 }
 
 export interface HostEnvironment {

@@ -1,8 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { computeQcFlags, resetQcState, type QcFlag, type QcReport, type QcSlotState } from './qc';
-import { normalizeRecord, resetSlotStates } from './sensors/ingest';
-import { type SlotState } from './sensors/base';
+import { normalizeRecord, resetSlotStates, normalizeSlot } from './sensors/ingest';
+import { type SlotState, type CalibrationData, type NormalizedSlot } from './sensors/base';
+import { constructFeature, type SensorFeature } from './sensors/featureConstructors';
 import { sensorProfiles, inferKindFromModel } from './sensors/profiles';
 import { getVersion } from '@tauri-apps/api/app';
 import { DATASET_CATALOG, REFERENCE_CATALOG, type DatasetEntry, type DatasetFormat } from './datasets';
@@ -259,21 +260,21 @@ const SENSOR_TYPE_COLORS: Record<string, string> = {
 
 /** Sensor type taxonomy (17 types, mirrors opensmell-js SENSOR_TYPES). */
 export type SensorType =
-  | 'mox'
-  | 'electrochemical'
-  | 'ndir'
-  | 'pas'
-  | 'pid'
-  | 'galvanic'
-  | 'catalyticBead'
-  | 'qcm'
-  | 'saw'
-  | 'cantilever'
-  | 'polymer'
-  | 'solidElectrolyte'
+  | 'MOX'
+  | 'Electrochemical'
+  | 'NDIR'
+  | 'PAS'
+  | 'PID'
+  | 'Galvanic'
+  | 'CatalyticBead'
+  | 'piezo'
+  | 'SAW'
+  | 'Cantilever'
+  | 'Polymer'
+  | 'SolidElectrolyte'
   | 'pH_ISFET'
-  | 'envTrh'
-  | 'mems'
+  | 'Env_TRH'
+  | 'MEMS'
   | 'other'
   | 'unknown';
 
@@ -282,22 +283,22 @@ let channelKinds: ChannelKind[] = [];
 let channelSensorTypes: SensorType[] = [];
 function inferSensorType(name: string): SensorType {
   const n = name.toUpperCase();
-  if (/SGP|BME|CCS|MEMS|DIGITAL/.test(n)) return 'mems';
-  if (/TEMP|DHT.*T/.test(n)) return 'envTrh';
-  if (/HUM/.test(n)) return 'envTrh';
-  if (/FAN|RPM/.test(n)) return 'mox';
-  if (/CO2|CO₂|NDIR/.test(n)) return 'ndir';
-  if (/PID|photoionization/.test(n)) return 'pid';
-  if (/H2S|electrochemical|EC[-_]/i.test(n)) return 'electrochemical';
-  if (/O2|O₂|oxygen|galvanic/i.test(n)) return 'galvanic';
-  if (/LEL|combustible|catalytic|pellistor/i.test(n)) return 'catalyticBead';
-  if (/QCM|quartz/i.test(n)) return 'qcm';
-  if (/SAW|surface.acoustic/i.test(n)) return 'saw';
-  if (/cantilever/i.test(n)) return 'cantilever';
-  if (/polymer|chemiresist/i.test(n)) return 'polymer';
-  if (/zirconia|solid.electrolyte/i.test(n)) return 'solidElectrolyte';
+  if (/SGP|BME|CCS|MEMS|DIGITAL/.test(n)) return 'MEMS';
+  if (/TEMP|DHT.*T/.test(n)) return 'Env_TRH';
+  if (/HUM/.test(n)) return 'Env_TRH';
+  if (/FAN|RPM/.test(n)) return 'MOX';
+  if (/CO2|CO₂|NDIR/.test(n)) return 'NDIR';
+  if (/PID|photoionization/.test(n)) return 'PID';
+  if (/H2S|electrochemical|EC[-_]/i.test(n)) return 'Electrochemical';
+  if (/O2|O₂|oxygen|galvanic/i.test(n)) return 'Galvanic';
+  if (/LEL|combustible|catalytic|pellistor/i.test(n)) return 'CatalyticBead';
+  if (/QCM|quartz/i.test(n)) return 'piezo';
+  if (/SAW|surface.acoustic/i.test(n)) return 'SAW';
+  if (/cantilever/i.test(n)) return 'Cantilever';
+  if (/polymer|chemiresist/i.test(n)) return 'Polymer';
+  if (/zirconia|solid.electrolyte/i.test(n)) return 'SolidElectrolyte';
   if (/pH|ISFET/i.test(n)) return 'pH_ISFET';
-  if (/MQ|TGS|MICS|ZnO|SnO2|VOC|Alcohol|LPG|Methane|CH4|Ammonia|Hydrogen|CO$/i.test(n)) return 'mox';
+  if (/MQ|TGS|MICS|ZnO|SnO2|VOC|Alcohol|LPG|Methane|CH4|Ammonia|Hydrogen|CO$/i.test(n)) return 'MOX';
   return 'unknown';
 }
 function sensorTypeOf(i: number): SensorType {
@@ -311,21 +312,21 @@ let channelWarmupElapsed: number[] = [];
 
 /** Warmup seconds required per sensor type. */
 const SENSOR_WARMUP_S: Record<SensorType, number> = {
-  mox: 300,
-  electrochemical: 90,
-  ndir: 60,
-  pas: 30,
-  pid: 120,
-  galvanic: 60,
-  catalyticBead: 90,
-  qcm: 120,
-  saw: 120,
-  cantilever: 300,
-  polymer: 300,
-  solidElectrolyte: 300,
+  MOX: 300,
+  Electrochemical: 90,
+  NDIR: 60,
+  PAS: 30,
+  PID: 120,
+  Galvanic: 60,
+  CatalyticBead: 90,
+  piezo: 120,
+  SAW: 120,
+  Cantilever: 300,
+  Polymer: 300,
+  SolidElectrolyte: 300,
   pH_ISFET: 60,
-  envTrh: 10,
-  mems: 30,
+  Env_TRH: 10,
+  MEMS: 30,
   other: 600,
   unknown: 600,
 };
@@ -537,6 +538,12 @@ let traceData: RingBuffer[] = newTraceChannels(chNames.length);
 // History ring: a longer rolling buffer (independent of the 800-sample display
 // window) so the user can rewind / scrub / fast-forward through recent history.
 let historyData: RingBuffer[] = newHistoryChannels(chNames.length);
+// Per-channel normalized features from the sensor-type handlers (ΔR/R₀, ΔC, Δf,
+// ΔpH, Δindex, raw). Built by normalizeSlot during ingestReading and consumed
+// by the host snapshot for Vials.
+let normalizedSlots: NormalizedSlot[] = [];
+// Per-channel slot state for normalizeSlot (warmup tracking, flat detection, etc.).
+let slotStates: SlotState[] = [];
 let liveScrollSeek = 0;      // samples back from the newest sample the view is anchored at (0 = live)
 let isLiveScrubbing = false; // a scrub is dragging / or user rewound: show frozen history window
 // Trading-view style hover crosshair + geometry captured each draw for mapping
@@ -1799,6 +1806,41 @@ async function ingestReading(values: number[]) {
   }
   sampleCount++;
   traceDirty = true;
+
+  // Normalize each channel through its sensor-type handler, producing calibrated
+  // feature values (ΔR/R₀, ΔC, Δf, ΔpH, Δindex, raw) that Vials can consume
+  // instead of raw ADC counts with arbitrary thresholds.
+  const cycleDurationS = 0.1;
+  const newSlotStates: SlotState[] = [];
+  const newNormalizedSlots: NormalizedSlot[] = [];
+  for (let ch = 0; ch < Math.min(values.length, channelSensorTypes.length); ch++) {
+    const prevState = slotStates[ch] ?? { lastAnalogV: null, lastIntakeAnalogV: null, saturatedConsecutive: 0, intakeFlatCount: 0, lastFrequencyHz: null, flatFrequencyCount: 0, warmupSecondsElapsed: 0 };
+    const cal = calibrationPerChannel[ch];
+    const calibration: CalibrationData = {
+      r0_ohm: cal?.r0 ?? null,
+      load_resistor_ohm: null,
+      sensitivity_nA_per_ppm: cal?.sensitivity_nA_per_ppm ?? null,
+      zero_offset_ua: cal?.zero_offset_ua ?? null,
+      correction_factor: cal?.scale ?? null,
+      baseline_frequency_hz: cal?.baseline_frequency_hz ?? null,
+      ph_offset_mv: cal?.ph_offset_mv ?? null,
+      ph_slope_mv_per_ph: cal?.ph_slope_mv_per_ph ?? null,
+      offset: cal?.offset ?? null,
+      scale: cal?.scale ?? null,
+    };
+    const raw = {
+      readings: { analog_value_v: values[ch] },
+      sensor_model: chNames[ch] ?? null,
+      eeprom_id: null,
+      calibration_date: null,
+      calibration,
+    };
+    const { slot, state } = normalizeSlot(ch, raw, prevState, 'hold', cycleDurationS);
+    newSlotStates.push(state);
+    newNormalizedSlots.push(slot);
+  }
+  slotStates = newSlotStates;
+  normalizedSlots = newNormalizedSlots;
 
   // HUD readout
   const samplesEl = document.getElementById('plotSamples');
@@ -4883,6 +4925,8 @@ function currentHostSnapshot(runtime: ActiveVialRuntime | null = null): VialHost
     samplingMode: source === 'none' ? 'unknown' : 'timeseries',
     channels: chNames.map((name, i) => {
       const profile = sensorProfiles.get(inferKindFromModel(name) as any);
+      const slot = normalizedSlots[i];
+      const feature = slot ? constructFeature(slot) : null;
       return {
         id: `ch${i}`,
         label: name,
@@ -4891,6 +4935,15 @@ function currentHostSnapshot(runtime: ActiveVialRuntime | null = null): VialHost
         unit: profile ? profile.unit : KIND_META[kindOf(i)].unit,
         // The Rust rolling-window verdict; 'unknown' while unmeasured.
         health: healthEnumFor(i),
+        // Normalized feature value from the sensor-type handler
+        // (ΔR/R₀, ΔC, Δf, ΔpH, Δindex, or raw). Computed from calibration +
+        // raw ADC counts — not raw ADC counts themselves.
+        feature: feature?.featureValue ?? null,
+        featureKind: feature?.featureKind ?? null,
+        featureUnit: feature?.featureUnit ?? null,
+        rawValue: feature?.rawValue ?? null,
+        baseline: feature?.baseline ?? null,
+        featureQuality: feature?.quality ?? null,
       };
     }),
     environment: lastEnv ? { temperature: lastEnv.temperature, humidity: lastEnv.humidity } : null,
@@ -16144,18 +16197,18 @@ function defaultCalibForType(st: SensorType, model: string): CalibEntry {
   const lib = SENSOR_LIBRARY[model];
   const base: CalibEntry = {
     model,
-    enabled: st === 'mox' ? !!lib : true,
+    enabled: st === 'MOX' ? !!lib : true,
     r0: lib?.r0_typ ?? 0,
     a: lib?.a ?? 1,
     b: lib?.b ?? -1,
   };
-  if (st === 'electrochemical' || st === 'galvanic') {
+  if (st === 'Electrochemical' || st === 'Galvanic') {
     base.sensitivity_nA_per_ppm = 1;
     base.zero_offset_ua = 0;
-  } else if (st === 'ndir' || st === 'pid' || st === 'catalyticBead') {
+  } else if (st === 'NDIR' || st === 'PID' || st === 'CatalyticBead') {
     base.offset = 0;
     base.scale = 1;
-  } else if (st === 'qcm' || st === 'saw' || st === 'cantilever') {
+  } else if (st === 'piezo' || st === 'SAW' || st === 'Cantilever') {
     base.baseline_frequency_hz = 0;
   } else if (st === 'pH_ISFET') {
     base.ph_offset_mv = 0;
@@ -16217,13 +16270,13 @@ function renderCalibration() {
     const modelSel = `<select class="calib-model" data-ch="${i}" style="background:var(--bg-2);color:var(--text-1);border:1px solid var(--border);padding:2px 4px;font-size:11px">${lib ? `<option value="${name}">${name}</option>` : ''}${opts}<option value="${c.model}" ${!lib && !SENSOR_LIBRARY[c.model] ? 'selected' : ''}>${c.model}</option></select>`;
 
     let fieldsHtml = '';
-    if (st === 'mox' || st === 'mems' || st === 'unknown' || st === 'other') {
+    if (st === 'MOX' || st === 'MEMS' || st === 'unknown' || st === 'other') {
       fieldsHtml = `${field(i, 'r0', 'R₀ (Ω)', 'any', '0')}${field(i, 'a', 'a', 'any', '0')}${field(i, 'b', 'b')}`;
-    } else if (st === 'electrochemical' || st === 'galvanic') {
+    } else if (st === 'Electrochemical' || st === 'Galvanic') {
       fieldsHtml = `${field(i, 'sensitivity_nA_per_ppm', 'Sensitivity (nA/ppm)')}${field(i, 'zero_offset_ua', 'Zero offset (µA)')}`;
-    } else if (st === 'ndir' || st === 'pid' || st === 'catalyticBead' || st === 'pas') {
+    } else if (st === 'NDIR' || st === 'PID' || st === 'CatalyticBead' || st === 'PAS') {
       fieldsHtml = `${field(i, 'offset', 'Offset')}${field(i, 'scale', 'Scale')}`;
-    } else if (st === 'qcm' || st === 'saw' || st === 'cantilever') {
+    } else if (st === 'piezo' || st === 'SAW' || st === 'Cantilever') {
       fieldsHtml = `${field(i, 'baseline_frequency_hz', 'Baseline freq (Hz)', 'any', '0')}`;
     } else if (st === 'pH_ISFET') {
       fieldsHtml = `${field(i, 'ph_offset_mv', 'Offset (mV)')}${field(i, 'ph_slope_mv_per_ph', 'Slope (mV/pH)')}`;
