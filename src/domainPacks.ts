@@ -554,7 +554,10 @@ function coercePack(raw: unknown): DomainPack {
   const widgets = Array.isArray(source.widgets) ? source.widgets.map(coerceWidget).filter((w): w is DomainWidget => !!w) : [];
   const home = coerceHome(source.home);
   const ui = coerceUi(source.ui);
-  const homeUi = coerceUi(source.homeUi, 'home');
+  let homeUi = coerceUi(source.homeUi, 'home');
+  // If no dedicated home UI is declared, fall back to the workspace UI so the
+  // Vial can take over the Home screen without a separate home.html.
+  if (!homeUi && ui) homeUi = { ...ui };
   const scope = asString(source.scope);
   const limits = asStringArray(source.limits);
   const legacyScope = asString(source.whatItIs);

@@ -6131,23 +6131,23 @@ function buildSmellCards(): void {
   // the Library (where the composition is visible) and out of the gallery.
   const isMixture = (s: SessionRecord) => Array.isArray(s.mixture) && s.mixture.length >= 2;
   const mixtures = sessions.filter(isMixture).length;
-  function looksConcatenatedSubstance(s: string): boolean {
+  // Split a concatenated substance label (e.g. "Garlic50Banana50", "Garlic 50 Banana 50")
+  // into individual substance components. Returns the parts, or [s] if no split is possible.
+  function splitConcatenatedSubstance(s: string): string[] {
     const t = s.trim();
-    if (!t) return false;
-    // Two or more capitalized words = likely concatenated substances
-    // e.g. "Garlic50Banana50", "Garlic 50 Banana 50", "CoffeeBeans"
-    const wordParts = t.match(/[A-Z][a-z]+/g);
-    if (!wordParts || wordParts.length < 2) return false;
-    return wordParts.length >= 2;
-  }
-  function splitConcatenatedSubstance(s: string): string {
-    const t = s.trim();
-    const re = /[A-Z][a-z]+/g;
-    const parts = t.match(re);
-    if (parts && parts.length >= 2) {
-      return parts.join(' ');
+    if (!t) return [s];
+    // Match capitalized words with optional trailing quantity: "Garlic50", "Banana", "50"
+    const re = /([A-Z][a-z]+(?:\s*\d+(?:\.\d+)?)?)/g;
+    const parts: string[] = [];
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(t)) !== null) {
+      const part = match[1].replace(/\s+/, ' ').trim();
+      if (part) parts.push(part);
     }
-    return t;
+    return parts.length >= 2 ? parts : [s];
+  }
+  function looksConcatenatedSubstance(s: string): boolean {
+    return splitConcatenatedSubstance(s).length >= 2;
   }
   for (const s of sessions) {
     let raw = (s.substance || '').trim();
@@ -6156,21 +6156,16 @@ function buildSmellCards(): void {
     // smell classes and must not be counted as substances.
     if (s.role === 'reference' || s.role === 'noise') continue;
     if (isMixture(s)) continue;
-    if (looksConcatenatedSubstance(raw)) {
-      const split = splitConcatenatedSubstance(raw);
-      if (split !== raw && split.split(/\s+/).length >= 2) {
-        raw = split;
-      } else {
-        // Still try to be defensive - don't drop everything, just normalize if possible
-        const re = /[A-Z][a-z]+/g;
-        const parts = raw.match(re);
-        if (parts && parts.length >= 2) {
-          raw = parts.join(' ');
-        } else {
-          console.warn('Suspicious concatenated substance label dropped from gallery:', raw);
-          continue;
-        }
+    const parts = splitConcatenatedSubstance(raw);
+    if (parts.length >= 2) {
+      // Heuristic split: one concatenated label becomes separate smell entries.
+      // Not validated against reference data; treat as indicative only.
+      for (const part of parts) {
+        const key = part.toLowerCase();
+        const g = bySub.get(key);
+        if (g) g.records.push(s); else bySub.set(key, { display: part, records: [s] });
       }
+      continue;
     }
     // Group case-insensitively: "Mosquito coil" and "mosquito coil" are one smell.
     const key = raw.toLowerCase();
@@ -16493,6 +16488,8 @@ async function seedBundledVials(): Promise<void> {
         const uiHtml = await uiRes.text();
         VialRuntime.assertSandboxableUi(uiHtml);
         Domain.saveDomainUi(pack.id, pack.version, uiHtml, new URL(entry.ui, window.location.origin).toString());
+        // Cache the same UI as the home UI so Vial home takeover can use it.
+        Domain.saveDomainUi(`${pack.id}::home`, pack.version, uiHtml, new URL(entry.ui, window.location.origin).toString());
       }
       Domain.saveCustomPack(pack);
       Domain.installDomainPack(pack.id);
