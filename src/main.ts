@@ -4831,7 +4831,11 @@ function channelLimitsFor(): Record<string, VialHost.ChannelLimit> {
       cv,
       min,
       max,
-      r0: liveBaseline && Number.isFinite(liveBaseline[i]) && liveBaseline[i] > 0 ? liveBaseline[i] : null,
+      r0: calibrationPerChannel[i] && calibrationPerChannel[i].r0 > 0
+        ? calibrationPerChannel[i].r0
+        : liveBaseline && Number.isFinite(liveBaseline[i]) && liveBaseline[i] > 0
+          ? liveBaseline[i]
+          : null,
     };
   });
   return limits;
@@ -4890,10 +4894,40 @@ function currentHostSnapshot(runtime: ActiveVialRuntime | null = null): VialHost
       };
     }),
     environment: lastEnv ? { temperature: lastEnv.temperature, humidity: lastEnv.humidity } : null,
-    // Process sensors (pH, DO, redox) are not gas channels and are not part of
-    // the MOX detector. The live probe path is not wired yet; the contract is
-    // here so a Vial can consume it without treating pH as a gas coordinate.
-    process: null,
+    // Process sensors (pH/ISFET) are not gas channels and must not enter the
+    // MOX anomaly array. Readings are taken from pH_ISFET-typed channels.
+    process: (() => {
+      const entries: Record<string, VialHost.HostProcessReading> = {};
+      chNames.forEach((name, i) => {
+        if (channelSensorTypes[i] !== 'pH_ISFET') return;
+        const values = historyData[i].slice();
+        const lastValue = historyData[i].last();
+        const cal = calibrationPerChannel[i];
+        const calibrated = cal && cal.enabled && cal.ph_slope_mv_per_ph !== 0;
+        entries[`ch${i}`] = {
+          id: `ch${i}`,
+          label: name,
+          quantity: 'pH',
+          unit: 'pH',
+          value: lastValue ?? null,
+          at: Date.now(),
+          source: calibrated ? 'probe' : 'manual',
+          calibration: {
+            state: calibrated ? 'calibrated' : 'uncalibrated',
+            at: calibrated ? Date.now() : null,
+            slope: cal?.ph_slope_mv_per_ph ?? null,
+          },
+          health: (() => {
+            const h = healthEnumFor(i);
+            if (h === 'stuck') return 'open';
+            if (h === 'noisy') return 'drift';
+            if (h === 'saturated') return 'short';
+            return h;
+          })(),
+        };
+      });
+      return Object.keys(entries).length > 0 ? entries : null;
+    })(),
     baseline: {
       state: warming ? 'warming' : anomalyState === 'unknown' ? 'none' : 'ready',
       progress: baselineProgress,
@@ -4928,7 +4962,27 @@ function currentHostSnapshot(runtime: ActiveVialRuntime | null = null): VialHost
           perChannelLimits: runtime.pack.anomaly.detection.perChannelLimits,
         }
       : runtime?.detectionConfig || null,
-    detection: null,
+    detection: (() => {
+      const detectionConfig = runtime?.pack.anomaly?.detection;
+      if (!detectionConfig) return null;
+      const enabled = detectionConfig.enabled;
+      const triggeredChannelIds = vialResult?.triggered_channels
+        ?.map((idx: number) => `ch${idx}`)
+        .filter((id: string) => id) ?? [];
+      const baselineReady = anomalyState !== 'unknown';
+      const channelCoverage = chNames.length >= detectionConfig.minChannels;
+      const admissible = baselineReady && channelCoverage;
+      return {
+        active: enabled && admissible,
+        triggeredChannels: triggeredChannelIds,
+        admissible,
+        reason: !admissible
+          ? !baselineReady
+            ? 'Baseline not ready'
+            : 'Insufficient channel coverage'
+          : null,
+      };
+    })(),
     transformsApplied: runtime?.transforms
       ? [runtime.transforms.baseline, ...runtime.transforms.conditioning, runtime.transforms.response]
       : [],
