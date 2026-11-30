@@ -16,7 +16,7 @@ const QC_RULES: QcRule[] = [
 ]
 
 export class PiezoHandler extends BaseSensorType {
-  readonly type: SensorType = 'QCM'
+  readonly type: SensorType = 'piezo'
   readonly warmupSeconds = 120
   readonly unit = 'Δf Hz'
   readonly qcRules = QC_RULES
@@ -53,7 +53,7 @@ export class PiezoHandler extends BaseSensorType {
 
     return {
       index,
-      type: 'QCM',
+      type: 'piezo',
       model: raw.sensor_model ?? null,
       eepromId: raw.eeprom_id ?? null,
       calibrationDate: raw.calibration_date ?? null,

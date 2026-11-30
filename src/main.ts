@@ -251,7 +251,7 @@ const SENSOR_TYPE_COLORS: Record<string, string> = {
   ndir: 'hsl(140 90% 45%)',
   pid: 'hsl(340 90% 45%)',
   qcm: 'hsl(300 90% 45%)',
-  phIsfet: 'hsl(40 90% 45%)',
+  pH_ISFET: 'hsl(40 90% 45%)',
   envTrh: 'hsl(180 90% 45%)',
   other: 'hsl(0 0% 50%)',
   unknown: 'hsl(0 0% 70%)',
@@ -271,10 +271,9 @@ export type SensorType =
   | 'cantilever'
   | 'polymer'
   | 'solidElectrolyte'
-  | 'phIsfet'
+  | 'pH_ISFET'
   | 'envTrh'
   | 'mems'
-  | 'miris'
   | 'other'
   | 'unknown';
 
@@ -297,8 +296,7 @@ function inferSensorType(name: string): SensorType {
   if (/cantilever/i.test(n)) return 'cantilever';
   if (/polymer|chemiresist/i.test(n)) return 'polymer';
   if (/zirconia|solid.electrolyte/i.test(n)) return 'solidElectrolyte';
-  if (/pH|ISFET/i.test(n)) return 'phIsfet';
-  if (/miris/i.test(n)) return 'miris';
+  if (/pH|ISFET/i.test(n)) return 'pH_ISFET';
   if (/MQ|TGS|MICS|ZnO|SnO2|VOC|Alcohol|LPG|Methane|CH4|Ammonia|Hydrogen|CO$/i.test(n)) return 'mox';
   return 'unknown';
 }
@@ -325,10 +323,9 @@ const SENSOR_WARMUP_S: Record<SensorType, number> = {
   cantilever: 300,
   polymer: 300,
   solidElectrolyte: 300,
-  phIsfet: 60,
+  pH_ISFET: 60,
   envTrh: 10,
   mems: 30,
-  miris: 600,
   other: 600,
   unknown: 600,
 };
@@ -16106,7 +16103,7 @@ function defaultCalibForType(st: SensorType, model: string): CalibEntry {
     base.scale = 1;
   } else if (st === 'qcm' || st === 'saw' || st === 'cantilever') {
     base.baseline_frequency_hz = 0;
-  } else if (st === 'phIsfet') {
+  } else if (st === 'pH_ISFET') {
     base.ph_offset_mv = 0;
     base.ph_slope_mv_per_ph = -59.16;
   }
@@ -16174,7 +16171,7 @@ function renderCalibration() {
       fieldsHtml = `${field(i, 'offset', 'Offset')}${field(i, 'scale', 'Scale')}`;
     } else if (st === 'qcm' || st === 'saw' || st === 'cantilever') {
       fieldsHtml = `${field(i, 'baseline_frequency_hz', 'Baseline freq (Hz)', 'any', '0')}`;
-    } else if (st === 'phIsfet') {
+    } else if (st === 'pH_ISFET') {
       fieldsHtml = `${field(i, 'ph_offset_mv', 'Offset (mV)')}${field(i, 'ph_slope_mv_per_ph', 'Slope (mV/pH)')}`;
     } else {
       fieldsHtml = `${field(i, 'offset', 'Offset')}${field(i, 'scale', 'Scale')}`;

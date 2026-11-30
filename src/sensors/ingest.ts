@@ -23,7 +23,8 @@ const LEGACY_TYPE_MAP: Record<string, SensorType> = {
   NDIR: 'NDIR',
   Electrochemical: 'Electrochemical',
   PID: 'PID',
-  QCM: 'QCM',
+  QCM: 'piezo',
+  piezo: 'piezo',
   pH: 'pH_ISFET',
   other: 'other',
   unknown: 'unknown',
@@ -36,7 +37,7 @@ function mapSensorType(rawType: string | undefined): SensorType {
   // Try direct enum match
   const known: SensorType[] = [
     'MOX', 'MEMS', 'NDIR', 'PAS', 'PID', 'Electrochemical', 'Galvanic',
-    'CatalyticBead', 'QCM', 'SAW', 'Cantilever', 'Polymer', 'SolidElectrolyte',
+    'CatalyticBead', 'piezo', 'SAW', 'Cantilever', 'Polymer', 'SolidElectrolyte',
     'pH_ISFET', 'Env_TRH', 'other', 'unknown',
   ]
   if (known.includes(rawType as SensorType)) return rawType as SensorType
@@ -45,7 +46,7 @@ function mapSensorType(rawType: string | undefined): SensorType {
 
 function mapInterface(rawType: SensorType): 'analog_5v' | 'i2c_3v3' | 'frequency' | 'onewire_id' {
   const digitalTypes: SensorType[] = ['NDIR', 'PAS', 'MEMS', 'Env_TRH']
-  const freqTypes: SensorType[] = ['QCM', 'SAW', 'Cantilever']
+  const freqTypes: SensorType[] = ['piezo', 'SAW', 'Cantilever']
   if (digitalTypes.includes(rawType)) return 'i2c_3v3'
   if (freqTypes.includes(rawType)) return 'frequency'
   return 'analog_5v'
