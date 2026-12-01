@@ -4,7 +4,7 @@ import { computeQcFlags, resetQcState, type QcFlag, type QcReport, type QcSlotSt
 import { normalizeRecord, resetSlotStates, normalizeSlot } from './sensors/ingest';
 import { type SlotState, type CalibrationData, type NormalizedSlot } from './sensors/base';
 import { constructFeature, type SensorFeature } from './sensors/featureConstructors';
-import { computeArraySpectrum, type ArraySpectrum } from './sensors/spectral';
+import { computeArraySpectrum, type ArraySpectrum, matchFunctionalGroups } from './sensors/spectral';
 import { sensorProfiles, inferKindFromModel } from './sensors/profiles';
 import { getVersion } from '@tauri-apps/api/app';
 import { DATASET_CATALOG, REFERENCE_CATALOG, type DatasetEntry, type DatasetFormat } from './datasets';
@@ -1970,6 +1970,10 @@ async function ingestReading(values: number[]) {
     }
     }
     if (anomalyStateChanged) renderVialHome();
+
+    // Spectral analysis UI — updates every live frame with the latest FFT
+    // analysis across all channels.
+    renderSpectralUI();
 
     // Log change events: open one when a deviation starts, close it when the
     // array returns to baseline. This is the single-unit value of the detector.
@@ -5066,6 +5070,67 @@ function currentHostSnapshot(runtime: ActiveVialRuntime | null = null): VialHost
     trajectory: runtime ? runtime.trajectory.slice(-600) : [],
     spectral: arraySpectrum,
   };
+}
+
+function renderSpectralUI(): void {
+  const rowsEl = document.getElementById('specRows');
+  const fpCanvas = document.getElementById('specFpCanvas') as HTMLCanvasElement | null;
+  const ctx = fpCanvas?.getContext('2d');
+  const matchEl = document.getElementById('specMatch');
+
+  if (!arraySpectrum || !rowsEl) return;
+
+  const { channels, nChannels, sampleRateHz, dominantFreq, dominantChannel, spectralFingerprint } = arraySpectrum;
+
+  // Build channel rows
+  rowsEl.innerHTML = channels.map((ch) => {
+    const s = ch.spectrum;
+    const isDom = ch.channel === dominantChannel;
+    return `
+      <div class="spec-row${isDom ? ' dom' : ''}">
+        <span class="spec-ch">${escapeHtmlText(ch.channel)}</span>
+        <span class="spec-val">${s.peakFreq.toFixed(2)} Hz</span>
+        <span class="spec-val">${s.peakPower.toExponential(2)}</span>
+        <span class="spec-val">${s.bandwidth.toFixed(2)} Hz</span>
+      </div>`;
+  }).join('');
+
+  // Draw spectral fingerprint (flattened power matrix as a heatmap-like bar chart)
+  if (fpCanvas && ctx) {
+    const nFreqs = channels[0]?.spectrum.freqs.length ?? 0;
+    const nCh = nChannels;
+    const w = fpCanvas.width;
+    const h = fpCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+    const maxPower = Math.max(...spectralFingerprint);
+    const cellW = w / Math.max(nFreqs, 1);
+    const cellH = h / Math.max(nCh, 1);
+    for (let f = 0; f < nFreqs; f++) {
+      for (let c = 0; c < nCh; c++) {
+        const p = spectralFingerprint[f * nCh + c];
+        const alpha = Math.min(1, p / maxPower);
+        ctx.fillStyle = `rgba(14, 161, 182, ${alpha})`;
+        ctx.fillRect(f * cellW, c * cellH, cellW, cellH);
+      }
+    }
+    // Axis labels
+    ctx.fillStyle = 'var(--text-3)';
+    ctx.font = '8px var(--font-mono)';
+    const freqs0 = channels[0]?.spectrum.freqs[0] ?? 0;
+    const freqsLast = channels[0]?.spectrum.freqs[spectralFingerprint.length / nChannels - 1] ?? 0;
+    ctx.fillText(`${freqs0.toFixed(0)} Hz`, 2, h - 2);
+    ctx.fillText(`${freqsLast.toFixed(0)} Hz`, w - 40, h - 2);
+  }
+
+  // Match against functional groups
+  const matches = matchFunctionalGroups(spectralFingerprint, channels[0]?.spectrum.freqs.length ?? 0, nChannels);
+  if (matchEl) {
+    const top = matches.slice(0, 3).map(m => {
+      const confPct = (m.confidence * 100).toFixed(0);
+      return `<span class="spec-match-item">${escapeHtmlText(m.group.name)} <span class="spec-conf">${confPct}%</span></span>`;
+    }).join(' ');
+    matchEl.innerHTML = `<span class="spec-match-label">Closest matches:</span> ${top}`;
+  }
 }
 
 function renderVialHome(): void {

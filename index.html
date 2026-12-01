@@ -1142,6 +1142,89 @@
       margin-bottom: 6px;
     }
 
+    /* Spectral analysis panel styles */
+    .spec-panel {
+      font-family: var(--font-mono);
+      font-size: 9px;
+    }
+    .spec-header {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr 1fr;
+      gap: 4px;
+      padding: 4px 6px;
+      background: var(--bg-2);
+      border-bottom: var(--hairline) solid var(--border);
+      font-size: 8px;
+      color: var(--text-3);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+    .spec-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 4px 6px;
+      font-size: 9px;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+    .spec-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr 1fr;
+      gap: 4px;
+      padding: 2px 4px;
+      background: rgba(255,255,255,0.03);
+      border-radius: 2px;
+    }
+    .spec-row.dom {
+      background: rgba(14, 161, 182, 0.15);
+      border-left: 2px solid var(--cyan);
+    }
+    .spec-ch {
+      color: var(--text-1);
+      font-weight: 600;
+    }
+    .spec-val {
+      color: var(--text-2);
+      text-align: right;
+    }
+    .spec-empty {
+      color: var(--text-3);
+      padding: 8px 6px;
+      font-size: 9px;
+      text-align: center;
+    }
+    .spec-fingerprint {
+      margin-top: 8px;
+      padding-top: 6px;
+      border-top: var(--hairline) solid var(--border);
+    }
+    .spec-label {
+      font-size: 8px;
+      color: var(--text-3);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 4px;
+    }
+    .spec-match {
+      font-size: 9px;
+      color: var(--text-2);
+      line-height: 1.4;
+    }
+    .spec-match-label {
+      color: var(--text-3);
+      margin-right: 6px;
+    }
+    .spec-match-item {
+      color: var(--cyan);
+      margin-right: 8px;
+      white-space: nowrap;
+    }
+    .spec-conf {
+      color: var(--green);
+      font-weight: 600;
+    }
+
     .rail-head {
       display: flex;
       align-items: center;
@@ -4315,6 +4398,27 @@
             </div>
 
             <!-- Change Log moved to the Sources tab (src-changelog) so it isn't buried in the rail. -->
+
+            <!-- Spectral Analysis -->
+            <div class="sidebar-section">
+              <h3>Spectral Analysis</h3>
+              <div class="spec-panel" id="specPanel">
+                <div class="spec-header">
+                  <span class="spec-label">Channel</span>
+                  <span class="spec-label" style="text-align:right">Peak Hz</span>
+                  <span class="spec-label" style="text-align:right">Power</span>
+                  <span class="spec-label" style="text-align:right">Bandwidth</span>
+                </div>
+                <div class="spec-rows" id="specRows">
+                  <div class="spec-empty">No spectral data — connect a rig</div>
+                </div>
+              </div>
+              <div class="spec-fingerprint" id="specFingerprint" style="display:none">
+                <div class="spec-label" style="font-size:9px;color:var(--text-3)">Spectral Fingerprint</div>
+                <canvas id="specFpCanvas" width="200" height="80"></canvas>
+                <div class="spec-match" id="specMatch"></div>
+              </div>
+            </div>
 
             <!-- Live Classifier -->
             <div class="sidebar-section">
