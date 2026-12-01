@@ -371,8 +371,12 @@
     var rh = findChannel(snapshot, series, ["rh", "humidity"]);
     var pm = findChannel(snapshot, series, ["pm", "pm25", "pm10", "particulate"]);
 
+    // AQI from feature values (calibrated concentration), not raw ADC counts.
+    // Only concentration-type features can feed the AQI.
     var scores = [];
-    var pmSub = pm ? epaSubIndex(pm.kind, '24h', pm.value, pm.ch.unit) : null;
+    var pmFeature = pm && pm.ch.featureKind === 'concentration' ? pm.ch.feature : null;
+    var pmFeatureUnit = pm && pm.ch.featureKind === 'concentration' ? pm.ch.featureUnit : null;
+    var pmSub = pmFeature != null ? epaSubIndex(pm.kind, '24h', pmFeature, pmFeatureUnit) : null;
     if (pmSub) scores.push(pmSub.aqi);
     var score = scores.length ? Math.max.apply(null, scores) : null;
     if (snapshot.anomaly && snapshot.anomaly.state === "critical") score = score == null ? 30 : Math.min(score, 35);
@@ -398,7 +402,7 @@
     byId("hTemp").textContent = "Comfort and sensor context.";
     byId("mRh").textContent = rh && rh.value != null ? fmt(rh.value, 0) + (rh.ch.unit || "%") : (snapshot.environment && snapshot.environment.humidity != null ? fmt(snapshot.environment.humidity, 0) + "%" : "--");
     byId("hRh").textContent = "Humidity affects comfort and VOC sensors.";
-    byId("mPm").textContent = pm && pm.value != null ? fmt(pm.value, 0) + (pm.ch.unit ? " " + pm.ch.unit : "") : "--";
+    byId("mPm").textContent = pm && pm.ch.feature != null ? fmt(pm.ch.feature, 0) + " " + (pm.ch.featureUnit || "") : (pm && pm.value != null ? fmt(pm.value, 0) + " " + (pm.ch.unit ? " " + pm.ch.unit : "") : "--");
     byId("hPm").textContent = pm ? "Particulate channel detected." : "No PM channel detected.";
     var conf = snapshot.anomaly ? snapshot.anomaly.confidence : null;
     byId("mConf").textContent = conf == null ? "--" : pct(conf) + "%";
