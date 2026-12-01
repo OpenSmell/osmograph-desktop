@@ -8208,7 +8208,13 @@ function uiCacheKey(id: string, kind: 'workspace' | 'home'): string {
 function resolveDomainUiHtml(pack: Domain.DomainPack, kind: 'workspace' | 'home' = 'workspace'): string | null {
   const spec = kind === 'home' ? pack.homeUi : pack.ui;
   if (!spec) return null;
-  return Domain.loadDomainUi(uiCacheKey(pack.id, kind), pack.version);
+  const html = Domain.loadDomainUi(uiCacheKey(pack.id, kind), pack.version);
+  if (html) return html;
+  // Fallback: home UI may be cached under workspace key (bundled Vials only cache workspace UI).
+  if (kind === 'home' && pack.ui) {
+    return Domain.loadDomainUi(uiCacheKey(pack.id, 'workspace'), pack.version);
+  }
+  return null;
 }
 
 function domainUiAssetUrl(pack: Domain.DomainPack, manifestUrl: string | undefined, kind: 'workspace' | 'home' = 'workspace'): string | null {
