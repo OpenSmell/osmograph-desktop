@@ -4,6 +4,7 @@ import { computeQcFlags, resetQcState, type QcFlag, type QcReport, type QcSlotSt
 import { normalizeRecord, resetSlotStates, normalizeSlot } from './sensors/ingest';
 import { type SlotState, type CalibrationData, type NormalizedSlot } from './sensors/base';
 import { constructFeature, type SensorFeature } from './sensors/featureConstructors';
+import { computeArraySpectrum, type ArraySpectrum } from './sensors/spectral';
 import { sensorProfiles, inferKindFromModel } from './sensors/profiles';
 import { getVersion } from '@tauri-apps/api/app';
 import { DATASET_CATALOG, REFERENCE_CATALOG, type DatasetEntry, type DatasetFormat } from './datasets';
@@ -544,6 +545,13 @@ let historyData: RingBuffer[] = newHistoryChannels(chNames.length);
 let normalizedSlots: NormalizedSlot[] = [];
 // Per-channel slot state for normalizeSlot (warmup tracking, flat detection, etc.).
 let slotStates: SlotState[] = [];
+// Spectral analysis of the full channel array: FFT decomposition,
+// cross-channel spectral matrix, peak detection. Computed from normalized
+// feature values on every live ingest. Provides the spectral fingerprint that
+// Vials and the analytics workspace can use for modality-agnostic pattern
+// matching.
+let arraySpectrum: ArraySpectrum | null = null;
+let lastSpectrumAt = 0;
 let liveScrollSeek = 0;      // samples back from the newest sample the view is anchored at (0 = live)
 let isLiveScrubbing = false; // a scrub is dragging / or user rewound: show frozen history window
 // Trading-view style hover crosshair + geometry captured each draw for mapping
@@ -1841,6 +1849,22 @@ async function ingestReading(values: number[]) {
   }
   slotStates = newSlotStates;
   normalizedSlots = newNormalizedSlots;
+
+  // Compute spectral analysis across all channels from normalized features.
+  // Produces FFT spectra per channel, cross-channel spectral matrix, peak
+  // detection, and a flattened fingerprint for pattern matching.
+  const sampleRateHz = 1.0 / cycleDurationS;
+  const featureChannels = normalizedSlots
+    .filter((slot) => slot.state === 'ready' && slot.feature != null)
+    .map((slot) => ({
+      channel: `ch${slot.index}`,
+      sensorType: slot.type,
+      values: slot.readings.samples?.map((s) => s.v) ?? [],
+    }));
+  if (featureChannels.length > 0) {
+    arraySpectrum = computeArraySpectrum(featureChannels, sampleRateHz);
+    lastSpectrumAt = Date.now();
+  }
 
   // HUD readout
   const samplesEl = document.getElementById('plotSamples');
@@ -5040,6 +5064,7 @@ function currentHostSnapshot(runtime: ActiveVialRuntime | null = null): VialHost
       ? [runtime.transforms.baseline, ...runtime.transforms.conditioning, runtime.transforms.response]
       : [],
     trajectory: runtime ? runtime.trajectory.slice(-600) : [],
+    spectral: arraySpectrum,
   };
 }
 

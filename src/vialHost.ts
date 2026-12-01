@@ -5,6 +5,8 @@
 // contribution. It never receives raw buffers, never owns the detector, and
 // never gets to override a host refusal.
 
+import { computeArraySpectrum, type ArraySpectrum } from './sensors/spectral';
+
 export const VIAL_HOST_SCHEMA = 'osmograph.vial-host/1' as const;
 export const VIAL_HOME_SCHEMA = 'osmograph.vial-home/1' as const;
 
@@ -146,6 +148,10 @@ export interface VialHostSnapshot {
   transformsApplied: string[];
   /** Recent trajectory points tracked at the Vial's requested interval. */
   trajectory: TrajectoryPoint[];
+  /** Spectral analysis of the full channel array: FFT spectra per channel,
+   *  cross-channel spectral matrix, peak detection, and flattened fingerprint
+   *  for pattern matching. Null when no live stream or insufficient channels. */
+  spectral: ArraySpectrum | null;
 }
 
 export interface VialHomeMetric {
@@ -213,6 +219,7 @@ export function emptyHostSnapshot(now = Date.now()): VialHostSnapshot {
     detection: null,
     transformsApplied: [],
     trajectory: [],
+    spectral: null,
   };
 }
 
