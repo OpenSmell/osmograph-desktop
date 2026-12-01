@@ -8798,6 +8798,7 @@ function activateHomeTakeover(id: string): void {
   setSelectedHomeVialId(id);
   activateWorkspace('dashboard');
   renderHomeVialPicker();
+  renderVialHome();
   document.getElementById('vialTakeoverExit')?.focus();
 }
 
