@@ -67,6 +67,30 @@ export interface SensorProfile {
   vendorModels: string[];  // common vendor/model strings that map to this kind
   qcRules: string[];       // QC rule ids that apply
   description: string;
+
+  // ── Observability / observability-declaration fields (OpenSmell v1.1) ─────
+  /** Physical property the transducer measures. */
+  transduction: string;
+  /** Quantity the raw signal tracks (e.g. resistance ratio Rs/R0, current µA, frequency Hz). */
+  proportional_to: string;
+  /** Nuisance variables the channel is sensitive to (e.g. temperature, humidity, flow, heater aging, coating load). */
+  nuisance: string[];
+  /** Transformation group induced by the sensor physics: affine | scaling | additive | none. */
+  group: 'affine' | 'scaling' | 'additive' | 'none';
+  /** Derivation reference for the group (e.g. "§4.2 of OpenSmell sensor model"). */
+  group_derivation: string;
+  /** What remains observable under the group transformation. */
+  quotient: string;
+  /** Reference structure needed to interpret readings: none | one_anchor | two_anchor | labelled_calibration. */
+  reference_structure: 'none' | 'one_anchor' | 'two_anchor' | 'labelled_calibration';
+  /** Claim class: identity (can report absolute concentration) | comparison (only relative change). */
+  claim_class: 'identity' | 'comparison';
+  /** Typical drift timescale (e.g. hours-days, weeks, months). */
+  drift_timescale: string;
+  /** Cost band: low | medium | high. */
+  cost_band: 'low' | 'medium' | 'high';
+  /** Failure modes. */
+  failure_modes: string[];
 }
 
 export interface ProfileRegistry {
@@ -92,6 +116,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['MQ-2', 'MQ-3', 'MQ-4', 'MQ-6', 'MQ-7', 'MQ-8', 'MQ-9', 'MQ-135', 'TGS2600', 'TGS2620', 'MICS-4514', 'MICS-5524', 'MiCS-5525', 'MiCS-2710', 'MiCS-2610'],
     qcRules: ['adc_saturation', 'baseline_drift', 'flow_stagnation', 'warmup_incomplete'],
     description: 'Metal-oxide semiconductor. Heated resistive element; resistance changes with target gas.',
+    transduction: 'electrochemical oxidation resistance change',
+    proportional_to: 'resistance ratio Rs/R0',
+    nuisance: ['temperature', 'humidity', 'flow', 'heater_aging', 'coating_load'],
+    group: 'scaling',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'concentration',
+    reference_structure: 'one_anchor',
+    claim_class: 'comparison',
+    drift_timescale: 'hours-days',
+    cost_band: 'low',
+    failure_modes: ['poisoning', 'drift', 'saturation'],
   },
   {
     kind: 'electrochemical',
@@ -105,6 +140,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['Alphasense CO-A4', 'Alphasense H2S-A1', 'Alphasense NO2-A1', 'Alphasense SO2-A1', 'SPEC-DGS', 'CityTech'],
     qcRules: ['out_of_range', 'warmup_incomplete', 'adc_saturation'],
     description: 'Electrochemical cell. Generates current proportional to gas concentration.',
+    transduction: 'faradaic current',
+    proportional_to: 'gas concentration',
+    nuisance: ['temperature', 'cross_sensitivity', 'electrode_drying'],
+    group: 'affine',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'concentration',
+    reference_structure: 'two_anchor',
+    claim_class: 'identity',
+    drift_timescale: 'months',
+    cost_band: 'low',
+    failure_modes: ['electrode_depletion', 'electrolyte_drying'],
   },
   {
     kind: 'ndir',
@@ -118,6 +164,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['Sensirion SCD30', 'Sensirion SCD40', 'Sensirion SCD41', 'SenseAir S8', 'SenseAir Sunrise', 'Telaire T6713'],
     qcRules: ['out_of_range', 'warmup_incomplete'],
     description: 'Non-dispersive infrared. Already-compensated digital ppm output.',
+    transduction: 'infrared absorption',
+    proportional_to: 'absorbance path length',
+    nuisance: ['temperature', 'humidity', 'pressure', 'lamp_aging'],
+    group: 'affine',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'concentration',
+    reference_structure: 'two_anchor',
+    claim_class: 'identity',
+    drift_timescale: 'months',
+    cost_band: 'medium',
+    failure_modes: ['lamp_degradation', 'window_contamination'],
   },
   {
     kind: 'pas',
@@ -131,6 +188,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['Sensirion SGP41', 'PAS CO2'],
     qcRules: ['out_of_range', 'warmup_incomplete'],
     description: 'Photoacoustic sensing. ppb-resolution gas detection.',
+    transduction: 'photoacoustic absorption',
+    proportional_to: 'target gas concentration',
+    nuisance: ['temperature', 'humidity', 'pressure', 'lamp_aging'],
+    group: 'scaling',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'concentration',
+    reference_structure: 'one_anchor',
+    claim_class: 'comparison',
+    drift_timescale: 'weeks',
+    cost_band: 'medium',
+    failure_modes: ['lamp_degradation', 'window_contamination'],
   },
   {
     kind: 'pid',
@@ -144,6 +212,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['Ion Science Tiger', 'MiniRAE', 'ppbRAE', 'Aeroqual VOC'],
     qcRules: ['out_of_range', 'warmup_incomplete', 'adc_saturation'],
     description: 'Photoionization detector. UV lamp ionizes VOCs; current proportional to concentration.',
+    transduction: 'photoionization current',
+    proportional_to: 'ionizable compound concentration',
+    nuisance: ['temperature', 'humidity', 'lamp_aging'],
+    group: 'scaling',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'concentration_ppm',
+    reference_structure: 'one_anchor',
+    claim_class: 'comparison',
+    drift_timescale: 'weeks',
+    cost_band: 'medium',
+    failure_modes: ['lamp_degradation', 'electrode_contamination'],
   },
   {
     kind: 'galvanic',
@@ -157,6 +236,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['Alphasense O2-A2', 'CityTech O2', 'Maxtec'],
     qcRules: ['out_of_range', 'warmup_incomplete'],
     description: 'Galvanic oxygen cell. Consumes O₂ to produce current.',
+    transduction: 'faradaic current',
+    proportional_to: 'oxygen concentration',
+    nuisance: ['temperature', 'electrode_drying', 'barometric_pressure'],
+    group: 'affine',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'concentration',
+    reference_structure: 'two_anchor',
+    claim_class: 'identity',
+    drift_timescale: 'months',
+    cost_band: 'medium',
+    failure_modes: ['electrode_depletion', 'electrolyte_drying'],
   },
   {
     kind: 'catalyticBead',
@@ -170,6 +260,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['Alphasense LEL', 'Membrapor', 'Oldham'],
     qcRules: ['out_of_range', 'warmup_incomplete', 'adc_saturation'],
     description: 'Catalytic bead / pellistor. Heated bead changes resistance with combustible gas.',
+    transduction: 'catalytic combustion resistance change',
+    proportional_to: 'combustible gas concentration (% LEL)',
+    nuisance: ['temperature', 'humidity', 'poisoning_silicones'],
+    group: 'scaling',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'concentration_percent_LEL',
+    reference_structure: 'two_anchor',
+    claim_class: 'identity',
+    drift_timescale: 'months',
+    cost_band: 'medium',
+    failure_modes: ['sensor_poisoning', 'drift'],
   },
   {
     kind: 'qcm',
@@ -183,6 +284,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['QCM vapor sensor', 'QCM coated quartz'],
     qcRules: ['out_of_range', 'warmup_incomplete'],
     description: 'Quartz crystal microbalance. Mass-loading shifts resonant frequency.',
+    transduction: 'mass-loading frequency shift',
+    proportional_to: 'adsorbed mass',
+    nuisance: ['temperature', 'humidity', 'flow'],
+    group: 'scaling',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'mass_loading',
+    reference_structure: 'one_anchor',
+    claim_class: 'comparison',
+    drift_timescale: 'weeks',
+    cost_band: 'high',
+    failure_modes: ['crystal_contamination', 'temperature_drift'],
   },
   {
     kind: 'saw',
@@ -196,6 +308,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['SAW vapor sensor', 'SAW delay line'],
     qcRules: ['out_of_range', 'warmup_incomplete'],
     description: 'Surface acoustic wave. Coated path shifts acoustic frequency.',
+    transduction: 'mass-loading frequency shift',
+    proportional_to: 'adsorbed mass',
+    nuisance: ['temperature', 'humidity', 'flow'],
+    group: 'scaling',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'mass_loading',
+    reference_structure: 'one_anchor',
+    claim_class: 'comparison',
+    drift_timescale: 'weeks',
+    cost_band: 'high',
+    failure_modes: ['crystal_contamination', 'temperature_drift'],
   },
   {
     kind: 'cantilever',
@@ -209,6 +332,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['Microcantilever array', 'Cantilever sensor'],
     qcRules: ['out_of_range', 'warmup_incomplete'],
     description: 'Microcantilever. Surface stress shifts resonant frequency.',
+    transduction: 'surface stress frequency shift',
+    proportional_to: 'adsorbed mass / surface stress',
+    nuisance: ['temperature', 'humidity', 'flow'],
+    group: 'scaling',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'mass_loading',
+    reference_structure: 'one_anchor',
+    claim_class: 'comparison',
+    drift_timescale: 'weeks',
+    cost_band: 'high',
+    failure_modes: ['cantilever_contamination', 'temperature_drift'],
   },
   {
     kind: 'polymer',
@@ -222,6 +356,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['PolyTech', 'Chemiresistor polymer', 'SPM'],
     qcRules: ['adc_saturation', 'baseline_drift', 'flow_stagnation', 'warmup_incomplete'],
     description: 'Conductive polymer chemiresistor. Resistance swells with vapor absorption.',
+    transduction: 'conductive polymer resistance change',
+    proportional_to: 'resistance ratio Rs/R0',
+    nuisance: ['temperature', 'humidity', 'flow', 'heater_aging', 'coating_load'],
+    group: 'scaling',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'concentration',
+    reference_structure: 'one_anchor',
+    claim_class: 'comparison',
+    drift_timescale: 'hours-days',
+    cost_band: 'low',
+    failure_modes: ['poisoning', 'drift', 'saturation'],
   },
   {
     kind: 'solidElectrolyte',
@@ -234,7 +379,18 @@ const PROFILES: SensorProfile[] = [
     curve: { model: 'linear', a: 1, b: 0 },
     vendorModels: ['Zirconia O₂', 'Solid electrolyte O₂'],
     qcRules: ['out_of_range', 'warmup_incomplete'],
-    description: 'Zirconia solid electrolyte. Nernst voltage vs oxygen partial pressure.',
+    description: 'Zirconia solid electrolyte. Nernst voltage shifts oxygen partial pressure.',
+    transduction: 'electrochemical oxygen potential',
+    proportional_to: 'oxygen partial pressure',
+    nuisance: ['temperature', 'electrode_drying'],
+    group: 'affine',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'oxygen_partial_pressure',
+    reference_structure: 'two_anchor',
+    claim_class: 'identity',
+    drift_timescale: 'months',
+    cost_band: 'medium',
+    failure_modes: ['electrode_depletion', 'electrolyte_drying'],
   },
   {
     kind: 'phIsfet',
@@ -248,6 +404,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['ISFET pH', 'pH electrode', 'Atlas Scientific pH'],
     qcRules: ['out_of_range', 'warmup_incomplete'],
     description: 'Ion-sensitive field-effect transistor or glass electrode. mV per pH unit.',
+    transduction: 'field-effect transistor surface potential change',
+    proportional_to: 'pH',
+    nuisance: ['temperature', 'reference_drift'],
+    group: 'affine',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'pH',
+    reference_structure: 'two_anchor',
+    claim_class: 'identity',
+    drift_timescale: 'weeks',
+    cost_band: 'low',
+    failure_modes: ['reference_drift', 'electrode_fouling'],
   },
   {
     kind: 'envTrh',
@@ -261,6 +428,16 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['Sensirion SHT31', 'Sensirion SHT40', 'Adafruit SHT31-D', 'DHT22', 'DHT11'],
     qcRules: ['out_of_range', 'sht31_out_of_range'],
     description: 'Temperature and relative humidity reference sensor.',
+    transduction: 'capacitive humidity / resistive temperature',
+    proportional_to: 'relative_humidity_or_temperature',
+    nuisance: ['temperature', 'humidity_self_heating'],
+    group: 'additive',
+    quotient: 'relative_humidity_or_temperature',
+    reference_structure: 'none',
+    claim_class: 'comparison',
+    drift_timescale: 'months',
+    cost_band: 'low',
+    failure_modes: ['sensor_drift', 'contamination'],
   },
   {
     kind: 'mems',
@@ -274,6 +451,16 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['Sensirion SGP40', 'Bosch BME680', 'Bosch BME688', 'CCS811', 'AMS'],
     qcRules: ['out_of_range', 'warmup_incomplete'],
     description: 'MEMS VOC / IAQ index. Digital index output (no absolute ppm without calibration).',
+    transduction: 'metal-oxide resistance change',
+    proportional_to: 'VOC index (vendor-specific)',
+    nuisance: ['temperature', 'humidity', 'coating_load'],
+    group: 'additive',
+    quotient: 'relative_VOC_index',
+    reference_structure: 'none',
+    claim_class: 'comparison',
+    drift_timescale: 'days-weeks',
+    cost_band: 'medium',
+    failure_modes: ['coating_saturation', 'baseline_drift'],
   },
   {
     kind: 'miris',
@@ -287,6 +474,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: ['Miris'],
     qcRules: ['warmup_incomplete'],
     description: 'Miris gas sensor module.',
+    transduction: 'metal-oxide resistance change',
+    proportional_to: 'target gas concentration',
+    nuisance: ['temperature', 'humidity', 'coating_load'],
+    group: 'scaling',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'concentration',
+    reference_structure: 'none',
+    claim_class: 'comparison',
+    drift_timescale: 'days-weeks',
+    cost_band: 'medium',
+    failure_modes: ['coating_saturation', 'baseline_drift'],
   },
   {
     kind: 'other',
@@ -300,6 +498,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: [],
     qcRules: [],
     description: 'Unclassified sensor. Treat readings as raw; no calibration assumed.',
+    transduction: 'raw transducer output',
+    proportional_to: 'unknown',
+    nuisance: ['unknown'],
+    group: 'additive',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'raw_signal',
+    reference_structure: 'none',
+    claim_class: 'comparison',
+    drift_timescale: 'unknown',
+    cost_band: 'low',
+    failure_modes: ['unknown'],
   },
   {
     kind: 'unknown',
@@ -313,6 +522,17 @@ const PROFILES: SensorProfile[] = [
     vendorModels: [],
     qcRules: [],
     description: 'Unknown sensor. No calibration; show raw values only.',
+    transduction: 'unknown',
+    proportional_to: 'unknown',
+    nuisance: ['unknown'],
+    group: 'additive',
+    group_derivation: '§4.2 OpenSmell sensor model',
+    quotient: 'raw_signal',
+    reference_structure: 'none',
+    claim_class: 'comparison',
+    drift_timescale: 'unknown',
+    cost_band: 'low',
+    failure_modes: ['unknown'],
   },
 ];
 
@@ -406,8 +626,8 @@ export function inferKindFromModel(model: string | null | undefined): SensorKind
   if (/FAN|RPM/.test(n)) return 'mox';
   if (/CO2|CO₂|NDIR/.test(n)) return 'ndir';
   if (/PID|photoionization/.test(n)) return 'pid';
-  if (/H2S|electrochemical|EC[-_]/i.test(n)) return 'electrochemical';
-  if (/O2|O₂|oxygen|galvanic/i.test(n)) return 'galvanic';
+  if (/H2S|electrochemical|EC[-_]/i.test(n)) return 'Electrochemical';
+  if (/O2|O₂|oxygen|galvanic/i.test(n)) return 'Galvanic';
   if (/LEL|combustible|catalytic|pellistor/i.test(n)) return 'catalyticBead';
   if (/QCM|quartz/i.test(n)) return 'qcm';
   if (/SAW|surface.acoustic/i.test(n)) return 'saw';

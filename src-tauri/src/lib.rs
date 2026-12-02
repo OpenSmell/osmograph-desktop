@@ -1,3 +1,4 @@
+mod observability;
 mod data;
 mod classifier;
 mod live;
@@ -23,6 +24,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager, State};
 use std::thread;
 
+use crate::observability::audit_rig;
 use opensmell::{
     AdaptiveAnomalyDetector, FailSafeSystem, LabelingSystem, PoisoningDetector,
     DetectionResult, AccuracyImprovement, DetectorState, LabelingStats,
@@ -4228,6 +4230,7 @@ pub fn run() {    env_logger::init();
             save_session_csv,
             get_recordings_dir,
             dataset_dir,
+            audit_rig,
             open_path,
             list_recordings,
             import_recordings,
