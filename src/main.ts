@@ -6327,15 +6327,20 @@ function buildSmellCards(): void {
   const mixtures = sessions.filter(isMixture).length;
   // Split a concatenated substance label (e.g. "Garlic50Banana50", "Garlic 50 Banana 50")
   // into individual substance components. Returns the parts, or [s] if no split is possible.
+  //
+  // The regex matches either:
+  //   - A capitalized word (e.g. "Garlic", "Banana")
+  //   - A standalone number (e.g. "50", "3.5")
+  // This keeps quantity and substance name as separate tokens so "Garlic50Banana50"
+  // becomes ["Garlic", "50", "Banana", "50"] rather than ["Garlic50", "Banana50"].
   function splitConcatenatedSubstance(s: string): string[] {
     const t = s.trim();
     if (!t) return [s];
-    // Match capitalized words with optional trailing quantity: "Garlic50", "Banana", "50"
-    const re = /([A-Z][a-z]+(?:\s*\d+(?:\.\d+)?)?)/g;
+    const re = /([A-Z][a-z]+)|(\d+(?:\.\d+)?)/g;
     const parts: string[] = [];
     let match: RegExpExecArray | null;
     while ((match = re.exec(t)) !== null) {
-      const part = match[1].replace(/\s+/, ' ').trim();
+      const part = match[0].trim();
       if (part) parts.push(part);
     }
     return parts.length >= 2 ? parts : [s];

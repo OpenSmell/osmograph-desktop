@@ -201,39 +201,47 @@ pub fn has_timestamp_prefix(name: &str) -> bool {
 /// fake mixture while `AppleBananaTomato` becomes three components.
 pub fn concatenated_parts(raw: &str) -> Vec<String> {
     let t = raw.trim();
-    if t.is_empty()
-        || t.contains(' ')
-        || t.contains('_')
-        || t.contains('-')
-        || t.contains('+')
-        || t.chars().any(|c| c.is_ascii_digit())
-    {
+    if t.is_empty() {
         return Vec::new();
     }
-    let chars: Vec<char> = t.chars().collect();
-    if chars.len() < 4 {
+    // Must contain at least two alphabetic tokens to be a mixture
+    let letter_count = t.chars().filter(|c| c.is_ascii_alphabetic()).count();
+    if letter_count < 2 {
         return Vec::new();
     }
     let mut parts = Vec::new();
-    let mut start = 0;
-    for i in 1..chars.len() {
-        let c = chars[i];
-        let prev = chars[i - 1];
-        if c.is_ascii_uppercase() && prev.is_ascii_lowercase() {
-            let part: String = chars[start..i].iter().collect();
-            if part.chars().count() >= 2 {
-                parts.push(part);
+    let mut current = String::new();
+    let mut prev_is_digit = false;
+    for c in t.chars() {
+        if c.is_ascii_uppercase() {
+            if !current.is_empty() {
+                parts.push(current);
             }
-            start = i;
+            current = c.to_string();
+            prev_is_digit = false;
+        } else if c.is_ascii_lowercase() {
+            current.push(c);
+            prev_is_digit = false;
+        } else if c.is_ascii_digit() {
+            if current.is_empty() || prev_is_digit {
+                current.push(c);
+            } else {
+                parts.push(current.clone());
+                current = c.to_string();
+            }
+            prev_is_digit = true;
+        } else {
+            if !current.is_empty() {
+                parts.push(current.clone());
+                current = String::new();
+            }
+            prev_is_digit = false;
         }
     }
-    if start < chars.len() {
-        let part: String = chars[start..].iter().collect();
-        if part.chars().count() >= 2 {
-            parts.push(part);
-        }
+    if !current.is_empty() {
+        parts.push(current);
     }
-    if parts.len() >= 2 && parts.iter().all(|p| p.chars().all(char::is_alphabetic)) {
+    if parts.len() >= 2 {
         parts
     } else {
         Vec::new()
