@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evidence AQI</title>
+<style>
+  /* Sensor workspace UI — clean, functional, no fake precision */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px; color: #1a1a17; background: #fbf8f2; }
+  .aq { display: flex; flex-direction: column; height: 100%; }
+
+  /* Top bar */
+  .top { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: #f6f1e7; border-bottom: 1px solid #d7cdba; }
+  .top .title-group { display: flex; flex-direction: column; gap: 2px; }
+  .aq .kicker { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: #0e7490; }
+  .aq h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+  .aq .sub { font-size: 11px; color: #5a5750; }
+  .aq .framing { font-size: 8px; color: #a16207; margin-top: 4px; }
+  .pills { display: flex; gap: 8px; }
+  .pill { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; padding: 4px 8px; border: 1px solid #d7cdba; color: #1a1a17; background: rgba(66,211,255,.03); white-space: nowrap; }
+
+  /* Main layout */
+  .main { display: flex; flex: 1; overflow: hidden; }
+  .panel { border: 1px solid #d7cdba; background: #f6f1e7; overflow: auto; }
+  .panel-header { padding: 10px 12px; border-bottom: 1px solid #d7cdba; display: flex; align-items: center; justify-content: space-between; }
+  .panel-title { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #5a5750; font-weight: 600; }
+  .panel-content { padding: 10px; }
+
+  /* Left: Sensor library */
+  .library { width: 30%; min-width: 260px; border-right: 1px solid #d7cdba; }
+  .sensor-list { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+  .sensor-card {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px; border: 1px solid #d7cdba; background: #fff; border-radius: 4px;
+    cursor: grab; user-select: none;
+  }
+  .sensor-card:active { cursor: grabbing; }
+  .sensor-card.dragging { opacity: 0.5; border-color: #0e7490; }
+  .sensor-part { font-weight: 600; font-size: 11px; }
+  .sensor-vendor { font-size: 9px; color: #5a5750; }
+  .sensor-interface { font-size: 8px; background: #efe8dc; padding: 2px 6px; border-radius: 3px; color: #201f1c; }
+  .sensor-role-badge { font-size: 7px; text-transform: uppercase; letter-spacing: 0.08em; padding: 2px 6px; border-radius: 3px; margin-top: 4px; }
+  .role-aqi-primary { color: #53d38d; border: 1px solid rgba(83,211,141,.4); background: rgba(83,211,141,.08); }
+  .role-ventilation-context { color: #0e7490; border: 1px solid rgba(14,116,144,.4); background: rgba(14,116,144,.08); }
+  .role-change-detection { color: #a16207; border: 1px solid rgba(161,98,7,.4); background: rgba(161,98,7,.08); }
+  .role-covariate { color: #5a5750; border: 1px solid rgba(90,87,80,.4); background: rgba(90,87,80,.08); }
+
+  /* Right: Rig slots */
+  .rig { flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+  .rig-header { display: flex; align-items: center; justify-content: space-between; }
+  .rig-title { font-size: 14px; font-weight: 600; color: #1a1a17; }
+  .rig-stats { font-size: 11px; color: #5a5750; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  .slots-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .slot {
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    border: 2px solid rgba(215,205,186,0.5);
+    background: #fbf8f2; border-radius: 8px; min-height: 140px;
+    padding: 12px 8px;
+  }
+  .slot.empty { border-style: dashed; background: rgba(246,241,231,0.4); }
+  .slot.highlight { border-color: #0e7490; background: rgba(14,116,144,.08); }
+  .slot-label { font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: #5a5750; }
+  .slot-empty { color: #9a9484; font-size: 11px; }
+  .slot-sensor {
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    padding: 8px 4px;
+  }
+  .sensor-badge {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 10px; border: 1px solid #1a1a17; border-radius: 4px;
+    background: #fff; font-size: 11px; font-weight: 600;
+  }
+  .sensor-badge .part { font-weight: 700; }
+  .sensor-badge .vendor { font-size: 9px; color: #5a5750; }
+  .sensor-cal {
+    font-size: 8px; text-transform: uppercase; letter-spacing: 0.08em;
+    padding: 2px 6px; border-radius: 3px;
+  }
+  .cal-none { background: rgba(240,195,90,.15); color: #f0c35a; border: 1px solid rgba(240,195,90,.4); }
+  .cal-factory { background: rgba(83,211,141,.1); color: #53d38d; border: 1px solid rgba(83,211,141,.3); }
+  .cal-colocated { background: rgba(83,211,141,.15); color: #53d38d; border: 1px solid rgba(83,211,141,.4); }
+  .sensor-role-badge {
+    font-size: 7px; text-transform: uppercase; letter-spacing: 0.08em;
+    padding: 2px 6px; border-radius: 3px; margin-top: 4px;
+  }
+  .role-aqi-primary { color: #53d38d; border: 1px solid rgba(83,211,141,.4); background: rgba(83,211,141,.08); }
+  .role-ventilation-context { color: #0e7490; border: 1px solid rgba(14,116,144,.4); background: rgba(14,116,144,.08); }
+  .role-change-detection { color: #a16207; border: 1px solid rgba(161,98,7,.4); background: rgba(161,98,7,.08); }
+  .role-covariate { color: #5a5750; border: 1px solid rgba(90,87,80,.4); background: rgba(90,87,80,.08); }
+
+  /* Right: Capability summary */
+  .analysis { width: 30%; min-width: 260px; border-left: 1px solid #d7cdba; }
+  .analysis-panel { padding: 16px; }
+  .analysis-section { margin-bottom: 20px; }
+  .analysis-section h3 { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #5a5750; font-weight: 600; margin-bottom: 10px; }
+  .capability-item {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    padding: 8px 0; border-bottom: 1px solid rgba(215,205,186,0.4);
+  }
+  .capability-item:last-child { border-bottom: none; }
+  .capability-info { font-size: 10px; line-height: 1.4; }
+  .capability-name { font-weight: 600; color: #1a1a17; }
+  .capability-detail { font-size: 9px; color: #5a5750; margin-top: 2px; }
+  .capability-status { font-size: 9px; font-weight: 600; text-align: right; }
+  .status-covered { color: #53d38d; }
+  .status-missing { color: #a16207; }
+  .status-uncalibrated { color: #f0c35a; }
+
+  /* Pathway cards */
+  .pathway-card {
+    border: 1px solid rgba(14,116,144,.4); background: rgba(14,116,144,.08);
+    padding: 10px; border-radius: 6px; margin-bottom: 10px;
+  }
+  .pathway-header { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .pathway-name { font-weight: 600; font-size: 11px; }
+  .pathway-status { font-size: 9px; padding: 2px 6px; border-radius: 3px; text-transform: uppercase; }
+  .pathway-covered { color: #53d38d; border: 1px solid rgba(83,211,141,.4); background: rgba(83,211,141,.05); }
+  .pathway-missing { color: #a16207; border: 1px solid rgba(161,98,7,.4); background: rgba(161,98,7,.08); }
+  .pathway-detail { font-size: 9px; color: var(--muted); }
+
+  /* Footer notices */
+  .foot { padding: 10px 12px; border-top: 1px solid #d7cdba; background: #f6f1e7; font-size: 10px; color: #5a5750; }
+
+  /* Calibration state colors */
+  .cal-none { color: #f0c35a; }
+  .cal-factory { color: #53d38d; }
+  .cal-colocated { color: #53d38d; font-weight: 600; }
+
+  .empty {
+    display: flex; align-items: center; justify-content: center;
+    height: 100%; color: #9a9484; font-size: 11px;
+  }
+
+  /* Hidden utility */
+  .hidden { display: none !important; }
+
+  /* Tooltip */
+  .tooltip {
+    position: absolute; background: #1a1a17; color: #fbf8f2;
+    padding: 6px 10px; border-radius: 4px; font-size: 10px;
+    pointer-events: none; z-index: 1000;
+    max-width: 200px; line-height: 1.4;
+  }
+  .tooltip.hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="aq">
+  <header class="top">
+    <div>
+      <div class="kicker">OpenSmell / Sensor workspace</div>
+      <h1>Sensor Workspace</h1>
+      <div class="sub">Build an 8-slot rig and see what it can actually detect.</div>
+      <div class="framing">Sensor capabilities from manufacturer datasheets. Not a certified monitor.</div>
+    </div>
+    <div class="pills">
+      <span class="pill" id="source">No source</span>
+      <span class="pill" id="channels">0 channels</span>
+      <span class="pill" id="status">No data</span>
+    </div>
+  </header>
+
+  <div class="main">
+    <!-- Left: Sensor library -->
+    <div class="panel library">
+      <div class="panel-header">
+        <div class="panel-title">Sensor catalogue</div>
+      </div>
+      <div id="sensorList" class="sensor-list"></div>
+    </div>
+
+    <!-- Center: Rig slots -->
+    <div class="rig">
+      <div class="rig-header">
+        <div class="rig-title">Rig slots (8)</div>
+        <div class="rig-stats" id="rigStats">0 / 8 slots filled</div>
+      </div>
+      <div class="slots-grid" id="slotsGrid"></div>
+    </div>
+
+    <!-- Right: Capability analysis -->
+    <div class="panel analysis">
+      <div class="panel-header">
+        <div class="panel-title">Pathway coverage</div>
+      </div>
+      <div class="analysis-panel" id="analysisPanel"></div>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <div id="notices"></div>
+    <div class="source-line">Sources: Manufacturer datasheets, 40 CFR Part 58 App G, WHO AQG 2021</div>
+  </div>
+</div>
+
+<script>
+/* ---- Sensor catalogue data ---- */
+const SENSORS = %SENSORS_JSON%;
+
+/* Pathway definitions: which sensor parts can detect which pollutant */
+const PATHWAYS = [
+  { pollutant: 'pm25', name: 'PM2.5', unit: 'µg/m³', parts: ['SPS30', 'PMS5003', 'HPMA115S0'] },
+  { pollutant: 'pm10', name: 'PM10', unit: 'µg/m³', parts: ['SPS30', 'PMS5003', 'HPMA115S0'] },
+  { pollutant: 'co2', name: 'CO₂', unit: 'ppm', parts: ['SCD41', 'S8', 'MH-Z19C'] },
+  { pollutant: 'o3', name: 'Ozone', unit: 'ppm', parts: ['O3-A21F'] },
+  { pollutant: 'no2', name: 'NO₂', unit: 'ppb', parts: ['NO2-A43F'] },
+  { pollutant: 'so2', name: 'SO₂', unit: 'ppb', parts: ['SO2-A4'] },
+  { pollutant: 'co', name: 'CO', unit: 'ppm', parts: ['CO-A4'] },
+  { pollutant: 'voc', name: 'VOC (vendor index)', unit: 'index', parts: ['SGP40'] },
+  { pollutant: 'temp', name: 'Temperature', unit: '°C', parts: ['SCD41', 'SHT41', 'BME680'] },
+  { pollutant: 'rh', name: 'Relative humidity', unit: '%RH', parts: ['SCD41', 'SHT41', 'BME680'] },
+];
+
+// Build sensor lookup map
+const SENSOR_MAP = {};
+SENSORS.forEach(s => { SENSOR_MAP[s.part] = s; });
+
+// Rig state: 8 slots, each can hold a sensor part id (string) or null
+const slots = Array(8).fill(null);
+
+/* ---- UI helpers ---- */
+const byId = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+function renderSensors() {
+  const list = byId('sensorList');
+  list.innerHTML = SENSORS.map(s => {
+    const roleClass = `sensor-role-${s.role}`;
+    return `
+      <div class="sensor-card" draggable="true" data-part="${esc(s.part)}" draggable="true">
+        <div class="sensor-part">${esc(s.part)}</div>
+        <div class="sensor-vendor">${esc(s.vendor)}</div>
+        <div class="sensor-interface">${esc(s.interface)} / ${esc(s.osm1Slot)}</div>
+        <div class="sensor-role-badge role-${s.role}">${esc(s.role.replace(/-/g,' '))}</div>
+      </div>
+    `;
+  }).join('');
+
+  // Drag events for sensors
+  list.querySelectorAll('.sensor-card').forEach(card => {
+    card.addEventListener('dragstart', e => {
+      card.classList.add('dragging');
+      e.dataTransfer.setData('text/plain', card.dataset.part);
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    card.addEventListener('dragend', () => {
+      card.classList.remove('dragging');
+    });
+  });
+}
+
+renderSensors();
+
+/* ---- Slot rendering and drag-drop ---- */
+
+function renderSlots() {
+  const grid = byId('slotsGrid');
+  grid.innerHTML = slots.map((sensorId, i) => {
+    if (sensorId) {
+      const s = SENSOR_MAP[sensorId];
+      return `
+        <div class="slot slot-sensor" data-slot="${i}" draggable="true" draggable="true">
+          <div class="slot-label">Slot ${i + 1}</div>
+          <div class="slot-sensor">
+            <div class="sensor-badge">
+              <div class="part">${esc(s.part)}</div>
+              <div class="vendor">${esc(s.vendor)}</div>
+            </div>
+            <div class="sensor-cal ${'cal-' + (s.calibrationState || 'none')}">
+              ${esc(s.calibrationState || 'none')}
+            </div>
+          </div>
+        </div>
+      `;
+    } else {
+      return `
+        <div class="slot empty" data-slot="${i}">
+          <div class="slot-label">Slot ${i + 1}</div>
+          <div class="slot-empty">Drop sensor here</div>
+        </div>
+      `;
+    }
+  }).join('');
+}
+
+renderSlots();
+
+// Drag events for slots - handle drag from channel list into slot
+slots.forEach((_, i) => {
+  const slotEl = document.querySelector(`[data-slot="${i}"]`);
+  slotEl.addEventListener('dragover', e => {
+    e.preventDefault();
+    slotEl.classList.add('highlight');
+  });
+  slotEl.addEventListener('dragleave', () => {
+    slotEl.classList.remove('highlight');
+  });
+  slotEl.addEventListener('drop', e => {
+    e.preventDefault();
+    slotEl.classList.remove('highlight');
+    const partId = e.dataTransfer.getData('text/plain');
+    if (!partId) return;
+    // Move sensor from slot to slot, or from channel list into slot
+    const fromSlot = slots.findIndex(s => s === partId);
+    if (fromSlot >= 0) {
+      // Moving from one slot to another
+      slots[fromSlot] = null;
+      slots[i] = partId;
+    } else {
+      // New sensor from channel list
+      slots[i] = partId;
+    }
+    renderSlots();
+    renderPathways();
+  });
+});
+
+function renderPathways() {
+  const panel = byId('qualityPanel');
+  
+  // Compute which pathways are covered by current rig
+  const pathways = PATHWAYS.map(p => {
+    const sensors = SENSORS.filter(s => s.aqiPollutants.includes(p.pollutant));
+    const installedSensors = sensors.filter(s => slots.includes(s.part));
+    const isCovered = installedSensors.length > 0;
+    
+    return {
+      pollutant: s.pollutant,
+      name: p.name,
+      period: s.period,
+      sensors: installedSensors.map(s => s.part),
+      hasCoverage: installedSensors.length > 0,
+    };
+  });
+
+  panel.innerHTML = pathways.map(p => {
+    const badgeClass = p.hasCoverage ? 'provisional' : 'missing';
+    return `
+      <div class="pathway">
+        <div class="pathway-header">
+          <span class="name">${esc(p.name)}</span>
+          <span class="meta">${esc(p.period)}</span>
+        </div>
+        <div class="pathway-notes">${esc(p.notes || '')}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+renderPathways();
+
+</script>
+</body>
+</html>

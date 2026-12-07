@@ -1,0 +1,150 @@
+{
+  "schema": "osmograph.domain-pack/2",
+  "id": "opensmell.sensor-workspace",
+  "name": "Sensor Workspace",
+  "version": "0.1.0",
+  "minHost": "0.1.1",
+  "author": "@praisejamesx",
+  "license": "MIT",
+  "risk": "low",
+  "domain": "sensor-configuration",
+  "tagline": "Build a sensor rig and see what it can actually detect.",
+  "summary": "Configure up to 8 OSM-1 sensor slots and see which pollutants, gases, and contexts your rig can detect — and which it cannot. No heuristic AQI, no fake precision. Just honest sensor capability matching.",
+  "scope": "Configure up to 8 OSM-1 sensor slots and see what pollutants each can detect. Based on manufacturer datasheets, not guesses. For planning and education only.",
+  "limits": [
+    "Not a certified air quality monitor. Not for regulatory, medical, or life-safety decisions.",
+    "Sensor capabilities are manufacturer-specified, not bench-validated by this project.",
+    "Cross-sensitivity means real-world readings may differ from datasheet claims.",
+    "This workspace tells you what your rig *could* measure, not what it *is* measuring.",
+    "Calibration is required for quantitative accuracy on any sensor."
+  ],
+  "anomaly": {
+    "baseline": { "protocol": "first-n", "warmupS": 60, "r0WindowS": 30 },
+    "transforms": { "conditioning": [], "response": "delta-over-r0" },
+    "detection": {
+      "enabled": true, "sensitivity": 1.0, "minChannels": 1,
+      "levelBudget": 0, "levelRefS": 0, "alertThreshold": 0.45,
+      "perChannelLimits": {}, "hysteresis": 0.15,
+      "escalation": { "warningS": 30, "criticalS": 120, "emergencyS": 300, "resetNormalS": 60 },
+      "farTargetPerMonth": null
+    },
+    "admissibility": { "requireBaseline": "ready", "minCoverage": 0.5 }
+  },
+  "widgets": [
+    {
+      "type": "hero",
+      "art": "generic",
+      "title": "Sensor Workspace",
+      "subtitle": "Build an 8-slot rig and see what it can actually detect.",
+      "note": "Drag sensors into slots. See what each pathway can and cannot detect. No heuristic AQI, no fake precision."
+    },
+    {
+      "type": "risk",
+      "level": "low",
+      "headline": "Configuration tool, not a measurement",
+      "body": "This workspace helps you understand sensor capabilities. It does not measure anything itself. All sensor data comes from your connected rig.",
+      "always": [
+        "Declare calibration state for each channel.",
+        "Cross-sensitivity means real readings may differ from datasheet claims.",
+        "Calibration is required for quantitative results."
+      ],
+      "never": [
+        "Claim this Vial measures anything itself.",
+        "Suggest a sensor can detect something its datasheet doesn't support.",
+        "Replace a certified monitor or regulatory instrument."
+      ]
+    },
+    {
+      "type": "metrics",
+      "title": "What this workspace does",
+      "items": [
+        { "label": "Shows", "value": "What each sensor can detect", "hint": "Based on manufacturer datasheets" },
+        { "label": "Shows", "value": "What your rig cannot detect", "hint": "Identifies coverage gaps" },
+        { "label": "Does not", "value": "Measure anything itself", "hint": "Requires a connected rig" },
+        { "label": "Does not", "value": "Guess or infer unmeasured gases", "hint": "Honest about unknowns" }
+      ]
+    },
+    {
+      "type": "rules",
+      "title": "Stop rules",
+      "rules": [
+        { "when": "A sensor has no declared calibration state", "then": "Mark as uncalibrated; do not use for quantitative decisions.", "severity": "stop" },
+        { "when": "A pathway has no sensor coverage", "then": "Report as unavailable, not estimated.", "severity": "stop" },
+        { "when": "A sensor's datasheet is not verified", "then": "Mark identity as not-verified.", "severity": "warn" }
+      ]
+    },
+    {
+      "type": "rig",
+      "title": "Rig configuration",
+      "body": "Drag up to 8 sensor parts into slots. The workspace shows which pathways each channel can cover and which remain uncovered.",
+      "cta": "Drag sensors into slots below"
+    },
+    {
+      "type": "docs",
+      "title": "Field notes"
+    }
+  ],
+  "docs": [
+    {
+      "id": "how-to-use",
+      "title": "How to use this workspace",
+      "body": [
+        "Drag a sensor part from the left panel into an empty slot.",
+        "Each slot shows what that sensor can detect (criteria pollutants, context, or change detection).",
+        * The right panel shows which published pathways your full rig can cover, and which remain unavailable.",
+        "Click any sensor to see its full specifications, calibration requirements, and caveats."
+      ]
+    },
+    {
+      "id": "sensor-boundaries",
+      "title": "Sensor boundaries",
+      "body": [
+        "Each sensor type has a specific measurement role. No single sensor measures everything.",
+        "Metal-oxide (MOX) sensors are change detectors, not concentration meters. They need calibration.",
+        "NDIR sensors (CO2) are specific to their target gas but don't measure other gases.",
+        "Optical particle modules measure particle mass, not gas composition."
+      ]
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "body": [
+        "Sensor specifications are transcribed from manufacturer datasheets and product pages.",
+        "US EPA AQI breakpoints: 40 CFR Part 58, Appendix G.",
+        "WHO Air Quality Guidelines 2021: https://www.who.int/publications/i/item/9789240034228"
+      ]
+    }
+  ],
+  "citations": [
+    "US EPA. 40 CFR Part 58, Appendix G — Uniform Air Quality Index (AQI) and Daily Reporting.",
+    "World Health Organization. WHO global air quality guidelines: particulate matter, ozone, nitrogen dioxide, sulfur dioxide and carbon monoxide. 2021.",
+    "Sensirion. Datasheet SPS30. Version 2.0 – D1 – June 2023.",
+    "Alphasense. NO2-A43F Technical Specifications Version 1.1, published 2024-05-03.",
+    "Sensirion. Datasheet SCD4x. Version 1.5 – July 2023."
+  ],
+  "home": {
+    "headline": "Sensor Workspace",
+    "detail": "Build an 8-slot rig and see what it can actually detect.",
+    "metrics": [
+      { "label": "Index", "value": "EPA AQI", "hint": "Maximum of available sub-indices" },
+      { "label": "Sensors", "value": "Matrix", "hint": "Exact parts and their limits" },
+      { "label": "Evidence", "value": "Ungated", "hint": "No held-out data; no listing gate." }
+    ],
+    "actions": [
+      { "id": "open-workspace", "label": "Open workspace", "kind": "open-workspace" }
+    ],
+    "limits": [
+      "Not a certified monitor or regulatory instrument.",
+      "No held-out validation data exists for this workspace."
+    ],
+    "sources": [
+      "40 CFR Part 58, Appendix G, Table 2 (eCFR, accessed 2026-11-29).",
+      "WHO global air quality guidelines, 2021 (accessed 2026-11-29)."
+    ]
+  },
+  "ui": {
+    "runtime": "sandbox/1",
+    "entry": "ui.html",
+    "height": 700
+  }
+}
