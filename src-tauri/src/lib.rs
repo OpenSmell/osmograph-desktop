@@ -6,6 +6,11 @@ mod burnin;
 mod phenotype;
 mod recipe;
 mod updates;
+// Science modules — compiled so their invariants/tests are enforced, but not
+// yet wired into any runtime command path (Phase 3 work).
+mod invariant;
+mod openpom;
+mod validations;
 
 use data::{
     count_numeric_fields, parse_osm_line, recordings_dir, now_secs, CsvRecorder, SessionIndex,

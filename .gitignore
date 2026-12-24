@@ -9,3 +9,5 @@ target/
 Thumbs.db
 .vscode/
 .idea/
+playwright-report/
+test-results/
