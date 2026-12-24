@@ -4,7 +4,7 @@ import { computeQcFlags, resetQcState, type QcFlag, type QcReport, type QcSlotSt
 import { normalizeRecord, resetSlotStates, normalizeSlot } from './sensors/ingest';
 import { type SlotState, type CalibrationData, type NormalizedSlot } from './sensors/base';
 import { constructFeature, type SensorFeature } from './sensors/featureConstructors';
-import { computeArraySpectrum, type ArraySpectrum, matchFunctionalGroups } from './sensors/spectral';
+import { computeArraySpectrum, type ArraySpectrum } from './sensors/spectral';
 import { sensorProfiles, inferKindFromModel } from './sensors/profiles';
 import { getVersion } from '@tauri-apps/api/app';
 import { DATASET_CATALOG, REFERENCE_CATALOG, type DatasetEntry, type DatasetFormat } from './datasets';
@@ -545,13 +545,12 @@ let historyData: RingBuffer[] = newHistoryChannels(chNames.length);
 let normalizedSlots: NormalizedSlot[] = [];
 // Per-channel slot state for normalizeSlot (warmup tracking, flat detection, etc.).
 let slotStates: SlotState[] = [];
-// Spectral analysis of the full channel array: FFT decomposition,
-// cross-channel spectral matrix, peak detection. Computed from normalized
-// feature values on every live ingest. Provides the spectral fingerprint that
-// Vials and the analytics workspace can use for modality-agnostic pattern
-// matching.
+// Spectral analysis of the window currently on the live canvas: per-channel
+// FFT spectra, cross-channel spectral fingerprint, dominant frequency. Computed
+// from the same normalized traces that are drawn, so the canvas and the
+// spectrum always describe the same samples.
 let arraySpectrum: ArraySpectrum | null = null;
-let lastSpectrumAt = 0;
+let lastSpectrumSig = '';
 let liveScrollSeek = 0;      // samples back from the newest sample the view is anchored at (0 = live)
 let isLiveScrubbing = false; // a scrub is dragging / or user rewound: show frozen history window
 // Trading-view style hover crosshair + geometry captured each draw for mapping
@@ -890,10 +889,214 @@ resizeTraces();
 window.addEventListener('resize', resizeTraces);
 new ResizeObserver(resizeTraces).observe(tracesCanvas.parentElement!);
 
+// Spectral fingerprint lives on the same canvas as the live traces, in a
+// right-hand column (one mini power spectrum per channel, log-frequency axis).
+// On narrow canvases the column is omitted rather than squeezing the traces.
+function spectralPaneLayout(w: number): { x: number; w: number } | null {
+  if (w < 760) return null;
+  const sw = Math.round(Math.min(264, Math.max(204, w * 0.23)));
+  return { x: w - sw - 8, w: sw };
+}
+const TRACE_GUTTER_L = 44;
+function tracePlotWidth(w = tracesCanvas.width): number {
+  const pane = spectralPaneLayout(w);
+  return (pane ? pane.x - 10 : w) - TRACE_GUTTER_L;
+}
+
+// Z-score each drawn channel before the FFT so power reflects dynamics, not
+// the channel's absolute offset/scale (raw ADC counts differ per sensor).
+function computeWindowSpectrum(slices: number[][]): ArraySpectrum | null {
+  const channels: Array<{ channel: string; sensorType: string; values: number[] }> = [];
+  for (let ch = 0; ch < slices.length; ch++) {
+    const slice = slices[ch];
+    if (slice.length < 8) continue;
+    let mean = 0;
+    for (let i = 0; i < slice.length; i++) mean += slice[i];
+    mean /= slice.length;
+    let ss = 0;
+    for (let i = 0; i < slice.length; i++) {
+      const d = slice[i] - mean;
+      ss += d * d;
+    }
+    if (ss / slice.length <= 1e-12) continue; // flat or silent channel has no spectrum
+    const sd = Math.sqrt(ss / slice.length);
+    channels.push({
+      channel: `ch${ch}`,
+      sensorType: channelSensorTypes[ch] ?? '',
+      values: slice.map((v) => (v - mean) / sd),
+    });
+  }
+  if (channels.length === 0) return null;
+  return computeArraySpectrum(channels, liveRateHz > 0 ? liveRateHz : 10);
+}
+
+function fmtFreqHz(f: number): string {
+  if (f >= 10) return f.toFixed(0);
+  if (f >= 1) return f.toFixed(1).replace(/\.0$/, '');
+  if (f >= 0.01) return f.toFixed(2).replace(/0$/, '').replace(/\.$/, '');
+  return f.toPrecision(2);
+}
+
+function drawSpectralPane(x: number, y: number, w: number, h: number, spec: ArraySpectrum | null): void {
+  const ctx = tracesCtx;
+  const border = cssToken('--border');
+  ctx.save();
+  ctx.fillStyle = cssToken('--bg-0');
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+  const padX = 10;
+  const left = x + padX;
+  const right = x + w - padX;
+  const innerW = right - left;
+  const top = y + 18;
+
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = '600 8px monospace';
+  ctx.fillStyle = cssToken('--text-2');
+  ctx.textAlign = 'left';
+  ctx.fillText('SPECTRUM', left, top);
+
+  const channels = spec?.channels ?? [];
+  if (!spec || channels.length === 0) {
+    ctx.font = '8px monospace';
+    ctx.fillStyle = cssToken('--text-3');
+    ctx.textAlign = 'center';
+    ctx.fillText('no signal', x + w / 2, y + h / 2);
+    ctx.restore();
+    return;
+  }
+
+  const domIdx = parseInt(spec.dominantChannel.replace(/^ch/, ''), 10);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = cssToken('--cyan');
+  ctx.font = '8px monospace';
+  ctx.fillText(`dom ${fmtFreqHz(spec.dominantFreq)} Hz · ${spec.dominantChannel}`, right, top);
+
+  const labelW = 26;
+  const valueW = 44;
+  const gapX = 5;
+  const plotX = left + labelW;
+  const plotW = Math.max(40, innerW - labelW - valueW - gapX * 2);
+  const rowsTop = y + 30;
+  const rowsBottom = y + h - 24;
+  const n = channels.length;
+  const rowGap = 3;
+  const rowH = Math.max(8, (rowsBottom - rowsTop - rowGap * (n - 1)) / n);
+
+  // Log-frequency axis: slow sensor dynamics sit in the low-Hz bins that a
+  // linear axis would crush into the first few pixels.
+  const sampleRate = spec.sampleRateHz > 0 ? spec.sampleRateHz : (liveRateHz > 0 ? liveRateHz : 10);
+  const nyquist = sampleRate / 2;
+  const firstFreqs = channels[0].spectrum.freqs;
+  const fMin = firstFreqs.length > 1 ? firstFreqs[1] : 0.01;
+  const logSpan = Math.log(nyquist / fMin) || 1;
+  const fx = (f: number) => plotX + Math.max(0, Math.min(1, Math.log(f / fMin) / logSpan)) * plotW;
+
+  if (spec.dominantFreq >= fMin && spec.dominantFreq <= nyquist) {
+    const dx = fx(spec.dominantFreq);
+    ctx.strokeStyle = 'rgba(14,116,144,0.42)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(dx + 0.5, rowsTop);
+    ctx.lineTo(dx + 0.5, rowsTop + rowH * n + rowGap * (n - 1));
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  const cols = Math.max(2, Math.ceil(plotW));
+  const colPower = new Float64Array(cols);
+  for (let r = 0; r < n; r++) {
+    const ch = channels[r];
+    const chIdx = parseInt(ch.channel.replace(/^ch/, ''), 10);
+    const color = channelColor(Number.isFinite(chIdx) ? chIdx : r);
+    const ry = rowsTop + r * (rowH + rowGap);
+    const baseY = ry + rowH;
+
+    ctx.fillStyle = cssToken('--bg-1');
+    ctx.fillRect(plotX, ry, plotW, rowH);
+
+    colPower.fill(0);
+    const freqs = ch.spectrum.freqs;
+    const power = ch.spectrum.power;
+    let maxP = 0;
+    for (let b = 1; b < freqs.length; b++) {
+      const f = freqs[b];
+      if (f < fMin || f > nyquist) continue;
+      const p = power[b];
+      if (!Number.isFinite(p)) continue;
+      const col = Math.min(cols - 1, Math.floor((Math.log(f / fMin) / logSpan) * (cols - 1)));
+      if (p > colPower[col]) colPower[col] = p;
+      if (p > maxP) maxP = p;
+    }
+
+    if (maxP > 0) {
+      ctx.beginPath();
+      ctx.moveTo(plotX, baseY);
+      for (let c = 0; c < cols; c++) {
+        const norm = Math.sqrt(colPower[c] / maxP);
+        ctx.lineTo(plotX + c + 0.5, baseY - Math.min(1, norm) * rowH);
+      }
+      ctx.lineTo(plotX + cols - 1, baseY);
+      ctx.closePath();
+      ctx.globalAlpha = 0.16;
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      ctx.beginPath();
+      for (let c = 0; c < cols; c++) {
+        const yy = baseY - Math.min(1, Math.sqrt(colPower[c] / maxP)) * rowH;
+        c === 0 ? ctx.moveTo(plotX + c + 0.5, yy) : ctx.lineTo(plotX + c + 0.5, yy);
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Number.isFinite(domIdx) && chIdx === domIdx ? 1.4 : 1;
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = color;
+    ctx.fillRect(left, ry + Math.max(0, rowH / 2 - 4), 2, Math.min(8, rowH));
+    ctx.font = Number.isFinite(domIdx) && chIdx === domIdx ? '600 8px monospace' : '8px monospace';
+    ctx.fillStyle = cssToken('--text-2');
+    ctx.textAlign = 'left';
+    ctx.fillText(ch.channel, left + 6, ry + rowH / 2 + 3);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = cssToken('--text-2');
+    ctx.font = '8px monospace';
+    ctx.fillText(`${fmtFreqHz(ch.spectrum.peakFreq)} Hz`, right, ry + rowH / 2 + 3);
+  }
+
+  ctx.font = '7px monospace';
+  ctx.fillStyle = cssToken('--text-3');
+  const tickY = y + h - 10;
+  const ticks: number[] = [fMin];
+  let p10 = Math.pow(10, Math.ceil(Math.log10(fMin)));
+  if (p10 <= fMin * 1.5) p10 *= 10;
+  for (; p10 < nyquist * 0.92; p10 *= 10) ticks.push(p10);
+  ticks.push(nyquist);
+  for (let ti = 0; ti < ticks.length; ti++) {
+    const f = ticks[ti];
+    const tx = fx(f);
+    const last = ti === ticks.length - 1;
+    ctx.textAlign = ti === 0 ? 'left' : last ? 'right' : 'center';
+    ctx.strokeStyle = border;
+    ctx.beginPath();
+    ctx.moveTo(tx, y + h - 20);
+    ctx.lineTo(tx, y + h - 17);
+    ctx.stroke();
+    ctx.fillText(last ? `${fmtFreqHz(f)} Hz` : fmtFreqHz(f), tx, tickY);
+  }
+  ctx.restore();
+}
+
 function drawTraces() {
   const w = tracesCanvas.width, h = tracesCanvas.height;
-  const gutterL = 44, gutterB = 18;
-  const pw = w - gutterL, ph = h - gutterB;
+  const gutterL = TRACE_GUTTER_L, gutterB = 18;
+  const pw = tracePlotWidth(w), ph = h - gutterB;
 
   tracesCtx.fillStyle = cssToken('--bg-1');
   tracesCtx.fillRect(0, 0, w, h);
@@ -921,6 +1124,17 @@ function drawTraces() {
     }
     return src.length <= wlen ? src.slice() : src.slice(src.length - wlen);
   });
+
+  // The spectral fingerprint describes the exact window drawn above; recompute
+  // only when that window changes (new samples, scrub, pause/resume), not on
+  // crosshair motion.
+  const specSig = slices
+    .map((s) => (s.length ? `${s.length}:${s[0]}:${s[s.length - 1]}` : '0'))
+    .join('|') + `@${liveRateHz}:${wlen}`;
+  if (specSig !== lastSpectrumSig) {
+    lastSpectrumSig = specSig;
+    arraySpectrum = computeWindowSpectrum(slices);
+  }
 
   // Trading-view style leveled grid: choose a "nice" step for the value levels
   // (1/2/5×10^k) so the labels are clean, then render a strong major level every
@@ -1100,6 +1314,10 @@ function drawTraces() {
     tracesCtx.fillRect(bx, by, bx2 - bx, by2 - by);
     tracesCtx.restore();
   }
+
+  // Spectral fingerprint lives on the same canvas, to the right of the traces.
+  const pane = spectralPaneLayout(w);
+  if (pane) drawSpectralPane(pane.x, 6, pane.w, h - 12, arraySpectrum);
 }
 
 function drawCrosshair(gutterL: number, pw: number, ph: number, wlen: number) {
@@ -1850,22 +2068,6 @@ async function ingestReading(values: number[]) {
   slotStates = newSlotStates;
   normalizedSlots = newNormalizedSlots;
 
-  // Compute spectral analysis across all channels from normalized features.
-  // Produces FFT spectra per channel, cross-channel spectral matrix, peak
-  // detection, and a flattened fingerprint for pattern matching.
-  const sampleRateHz = 1.0 / cycleDurationS;
-  const featureChannels = normalizedSlots
-    .filter((slot) => slot.state === 'ready' && slot.feature != null)
-    .map((slot) => ({
-      channel: `ch${slot.index}`,
-      sensorType: slot.type,
-      values: slot.readings.samples?.map((s) => s.v) ?? [],
-    }));
-  if (featureChannels.length > 0) {
-    arraySpectrum = computeArraySpectrum(featureChannels, sampleRateHz);
-    lastSpectrumAt = Date.now();
-  }
-
   // HUD readout
   const samplesEl = document.getElementById('plotSamples');
   if (samplesEl) samplesEl.textContent = `${sampleCount.toLocaleString()} SAMP`;
@@ -1970,10 +2172,6 @@ async function ingestReading(values: number[]) {
     }
     }
     if (anomalyStateChanged) renderVialHome();
-
-    // Spectral analysis UI — updates every live frame with the latest FFT
-    // analysis across all channels.
-    renderSpectralUI();
 
     // Log change events: open one when a deviation starts, close it when the
     // array returns to baseline. This is the single-unit value of the detector.
@@ -5070,67 +5268,6 @@ function currentHostSnapshot(runtime: ActiveVialRuntime | null = null): VialHost
     trajectory: runtime ? runtime.trajectory.slice(-600) : [],
     spectral: arraySpectrum,
   };
-}
-
-function renderSpectralUI(): void {
-  const rowsEl = document.getElementById('specRows');
-  const fpCanvas = document.getElementById('specFpCanvas') as HTMLCanvasElement | null;
-  const ctx = fpCanvas?.getContext('2d');
-  const matchEl = document.getElementById('specMatch');
-
-  if (!arraySpectrum || !rowsEl) return;
-
-  const { channels, nChannels, sampleRateHz, dominantFreq, dominantChannel, spectralFingerprint } = arraySpectrum;
-
-  // Build channel rows
-  rowsEl.innerHTML = channels.map((ch) => {
-    const s = ch.spectrum;
-    const isDom = ch.channel === dominantChannel;
-    return `
-      <div class="spec-row${isDom ? ' dom' : ''}">
-        <span class="spec-ch">${escapeHtmlText(ch.channel)}</span>
-        <span class="spec-val">${s.peakFreq.toFixed(2)} Hz</span>
-        <span class="spec-val">${s.peakPower.toExponential(2)}</span>
-        <span class="spec-val">${s.bandwidth.toFixed(2)} Hz</span>
-      </div>`;
-  }).join('');
-
-  // Draw spectral fingerprint (flattened power matrix as a heatmap-like bar chart)
-  if (fpCanvas && ctx) {
-    const nFreqs = channels[0]?.spectrum.freqs.length ?? 0;
-    const nCh = nChannels;
-    const w = fpCanvas.width;
-    const h = fpCanvas.height;
-    ctx.clearRect(0, 0, w, h);
-    const maxPower = Math.max(...spectralFingerprint);
-    const cellW = w / Math.max(nFreqs, 1);
-    const cellH = h / Math.max(nCh, 1);
-    for (let f = 0; f < nFreqs; f++) {
-      for (let c = 0; c < nCh; c++) {
-        const p = spectralFingerprint[f * nCh + c];
-        const alpha = Math.min(1, p / maxPower);
-        ctx.fillStyle = `rgba(14, 161, 182, ${alpha})`;
-        ctx.fillRect(f * cellW, c * cellH, cellW, cellH);
-      }
-    }
-    // Axis labels
-    ctx.fillStyle = 'var(--text-3)';
-    ctx.font = '8px var(--font-mono)';
-    const freqs0 = channels[0]?.spectrum.freqs[0] ?? 0;
-    const freqsLast = channels[0]?.spectrum.freqs[spectralFingerprint.length / nChannels - 1] ?? 0;
-    ctx.fillText(`${freqs0.toFixed(0)} Hz`, 2, h - 2);
-    ctx.fillText(`${freqsLast.toFixed(0)} Hz`, w - 40, h - 2);
-  }
-
-  // Match against functional groups
-  const matches = matchFunctionalGroups(spectralFingerprint, channels[0]?.spectrum.freqs.length ?? 0, nChannels);
-  if (matchEl) {
-    const top = matches.slice(0, 3).map(m => {
-      const confPct = (m.confidence * 100).toFixed(0);
-      return `<span class="spec-match-item">${escapeHtmlText(m.group.name)} <span class="spec-conf">${confPct}%</span></span>`;
-    }).join(' ');
-    matchEl.innerHTML = `<span class="spec-match-label">Closest matches:</span> ${top}`;
-  }
 }
 
 function renderVialHome(): void {
@@ -15624,6 +15761,7 @@ function canvasClientXY(e: MouseEvent) { const r = tracesCanvas.getBoundingClien
 tracesCanvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   const p = canvasClientXY(e);
+  if (p.x >= TRACE_GUTTER_L + tracePlotWidth()) return; // spectral pane is a readout, not a handle
   dragStart = { x: p.x, y: p.y, seek: liveScrollSeek };
   box = null;
   tracesCanvas.classList.add(e.shiftKey ? 'tl-boxing' : 'tl-panning');
@@ -15637,7 +15775,7 @@ window.addEventListener('mousemove', (e) => {
     // Drag-pan horizontally: shift the seek by the dragged pixel distance mapped
     // to samples. Pausing follows naturally.
     const dx = p.x - dragStart.x;
-    const gutter = 44, pw = (tracesCanvas.width - gutter);
+    const pw = tracePlotWidth();
     const perPx = pw > 0 ? liveWindowSamples / pw : 0;
     setLiveSeek(dragStart.seek + dx * perPx);
   }
@@ -15651,8 +15789,9 @@ window.addEventListener('mouseup', (e) => {
   const p = canvasClientXY(e);
   if (e.shiftKey && box) {
     const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1);
-    const perPx = (tracesCanvas.width - 44) > 0 ? liveWindowSamples / (tracesCanvas.width - 44) : 0;
-    const minX = perPx * (x0 - 44), maxX = perPx * (x1 - 44);
+    const plotW = tracePlotWidth();
+    const perPx = plotW > 0 ? liveWindowSamples / plotW : 0;
+    const minX = perPx * (x0 - TRACE_GUTTER_L), maxX = perPx * (x1 - TRACE_GUTTER_L);
     const newWlen = Math.max(8, Math.min(MAX_HISTORY, Math.round(maxX - minX)));
     if (newWlen >= 8 && Math.abs(newWlen - liveWindowSamples) > 1) {
       liveWindowSamples = newWlen;
@@ -15668,10 +15807,12 @@ tracesCanvas.addEventListener('dblclick', () => { goLive(); });
 // Continuous zoom with the mouse wheel over the trace canvas. Wheel up zooms in
 // (narrower window), wheel down zooms out; the zoom anchors at the cursor x.
 function handleTracesWheel(ev: WheelEvent) {
-  ev.preventDefault();
   const rect = tracesCanvas.getBoundingClientRect();
   const x = ev.clientX - rect.left;
-  const frac = Math.max(0, Math.min(1, x / rect.width));
+  const plotW = tracePlotWidth();
+  if (x < TRACE_GUTTER_L || x > TRACE_GUTTER_L + plotW) return; // leave the spectral pane alone
+  ev.preventDefault();
+  const frac = Math.max(0, Math.min(1, (x - TRACE_GUTTER_L) / (plotW || 1)));
   const old = liveWindowSamples;
   let steps = 0;
   if (ev.deltaY < 0) steps = -1; else if (ev.deltaY > 0) steps = 1;
