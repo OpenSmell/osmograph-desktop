@@ -1,14 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Paper field -->
-  <rect width="1024" height="1024" fill="#fbf8f2"/>
-  <!-- Open-corner HUD brackets (paper & ink brand) -->
-  <g stroke="#1a1a17" stroke-width="22" stroke-linecap="square" fill="none">
-    <path d="M64 64 V236 M64 64 H236"/>
-    <path d="M960 64 V236 M960 64 H788"/>
-    <path d="M64 960 V788 M64 960 H236"/>
-    <path d="M960 960 V788 M960 960 H788"/>
+<!-- Osmograph mark — matches the logo mark in osmograph.jpeg exactly:
+     solid black disc with a diagonal double white channel enclosing a
+     central black bar, clipped inside the circle. No gradients, no
+     shadows, no ornament. Rendered to all icon sizes from this file. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#ffffff"/>
+  <defs>
+    <clipPath id="disc">
+      <circle cx="512" cy="512" r="400"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#disc)">
+    <circle cx="512" cy="512" r="400" fill="#121315"/>
+    <g transform="rotate(-45 512 512)">
+      <rect x="-512" y="459.07" width="2048" height="105.86" fill="#ffffff"/>
+      <rect x="-512" y="494.51" width="2048" height="34.98" fill="#121315"/>
+    </g>
   </g>
-  <!-- "Ø" monogram: scent/olfaction zero-mark, ink annulus + slash -->
-  <circle cx="512" cy="512" r="250" stroke="#1a1a17" stroke-width="112" fill="none"/>
-  <line x1="164" y1="860" x2="860" y2="164" stroke="#1a1a17" stroke-width="96"/>
 </svg>
