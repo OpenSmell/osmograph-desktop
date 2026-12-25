@@ -32,6 +32,8 @@ env -u GTK_PATH -u GTK_EXE_PREFIX -u GTK_IM_MODULE_FILE -u GIO_MODULE_DIR -u GDK
 and include `~/.local/share/opensmell-schemas` on `XDG_DATA_DIRS`.
 
 ## Where things live
+- `docs/ARCHITECTURE.md` — the platform plan: layer map, SETTLED decisions (build against them),
+  phases, and OPEN questions (ask before acting on them). Update it when decisions land.
 - `src/main.ts` — all UI logic (single entry point).
 - `src/datasets.ts` — public dataset catalog + licence metadata.
 - `src-tauri/src/data/` — import/export, `.osmell` bundles, hub download.

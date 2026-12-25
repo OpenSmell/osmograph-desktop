@@ -12,6 +12,8 @@ not a universal smell identifier, a concentration meter, or a safety instrument.
 - [`GUIDE.md`](GUIDE.md) — the public field guide: claim ladder, fingerprints, Check, Vials, data
   provenance, privacy, tutorials, known limits, and glossary. The same content is available in the
   app as **? Guide** and with `Ctrl/Cmd+K`.
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — the living platform plan: layer map, settled
+  decisions, phases, and open questions. Read before planning platform work.
 - [`AUTHORING.md`](AUTHORING.md) — how domain Vials work, the `.vial.json` schema, the widget
   vocabulary, the local policy gate, the sandboxed UI contract, and the author-hosted submission path.
 - [`NOTICE.md`](NOTICE.md) — the canonical attribution and licensing record for datasets and third-party
