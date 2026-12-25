@@ -1,19 +1,91 @@
 # Osmograph Platform Architecture
 
-Status: **draft v0.1 — 2026-12-25.** Living document. Decisions are marked
-**SETTLED** (agreed, build against them) or **OPEN** (needs a call before the
-relevant phase starts). Update this file whenever a decision lands or a phase
-completes; it is the alignment record between sessions.
+Status: **draft v0.2 — 2026-12-25.** Living document and alignment record
+between sessions. Decisions are marked **SETTLED** (agreed, build against
+them) or **OPEN** (strategic forks — decide before the phase that needs
+them). Update this file whenever a decision lands or a phase completes.
 
-## Thesis
+## Purpose
 
-Osmograph is the open platform for smell I/O: the honest instrument at the
-center of a contract set that anyone's hardware, apps, and automations plug
-into. **Sensing → knowing → acting → sharing**, under one trust model enforced
-in the Rust core. The de facto standard wins on the smallest adoptable
-contracts + the best default tooling + a trust story nobody else has
-(host-owned truth, evidence-gated Vials, signed updates, invariants, and the
-claim ladder's honesty — see `GUIDE.md`).
+**Make smell computable — honestly.** Digital olfaction has been stuck for
+four decades not because sensors are bad, but because nobody built the trust
+layer: the thing that makes a chemical signal comparable across devices,
+days, and labs. Incumbents skip it because it is unglamorous and exposes
+limits instead of hiding them. Osmograph becomes the de facto standard by
+being exactly the part everyone else skips: the honest middle. The
+instrument digitises the experiment around a smell — not the smell itself
+(`README.md`) — and the platform extends that to the whole loop:
+sense → know → act → share.
+
+## Philosophy — the non-negotiables
+
+1. **Honesty is the product.** Not sensors, not ML. A tool that states what
+   it *cannot* do is the only tool worth trusting with what it can. The
+   claim ladder (`GUIDE.md`) governs every feature, not just marketing.
+2. **Host-owned truth.** The instrument owns measurement, baseline,
+   detection, safety refusals, and every manifest. Apps interpret — never
+   own. The sandbox cannot lie because it does not own the truth.
+3. **Small, boring contracts.** MIDI won by being adoptable in a weekend.
+   `.osmell`, `vial.json`, the driver descriptor, rules files — each must
+   be implementable by a competent stranger from the docs alone, no help
+   from us.
+4. **Open formats, earned defaults.** Link datasets, never rehost
+   (`NOTICE.md`). Publish every spec. Win by being the best default
+   experience, never by lock-in. The project is MIT — the core and the
+   contracts stay open forever; the moat lives in the default experience
+   and the ecosystem.
+5. **Bounded scope.** We do not build: cloud, social, universal smell
+   identification, safety certifications, wet-lab synthesis. We build the
+   place where those could plug in once someone proves them.
+6. **Subtraction as practice.** Platforms die of accumulation. Every phase
+   ends with a "what did we delete" review.
+
+## Field problems → how every layer earns its existence
+
+Anything that cannot be mapped to one of these problems does not ship.
+
+1. **Sensors drift and cross-talk — signals aren't comparable.**
+   → normalization, calibration, transfer with declared assumptions,
+   capability analysis ("can this array separate X from Y at this noise?").
+   (L1/L4)
+2. **The field overclaims — demos work, deployments quietly fail.**
+   → claim ladder, six invariants, quality gates, evidence-backed Vials,
+   manifests on every number. (L2/L3/L6)
+3. **Everything is bespoke — every lab rebuilds the plumbing.**
+   → driver spec, `.osmell`, `vial.json`, rules-as-files: weekend adoption.
+   (L1/L3)
+4. **Domain experts are locked out.** → Vials: apps that speak the domain,
+   written once by someone who knows it. (L6)
+5. **E-noses can only watch.** → guarded actuation: automation, olfact
+   display, closed-loop experiments. (L1-out/L5)
+
+## Value governance — the five tests
+
+Applied to every module, feature, and phase:
+
+- **Consumer test:** a named consumer (a flow that uses it) or it doesn't
+  ship. (This killed the ChemID panel.)
+- **Stranger test:** implementable from the docs alone.
+- **Evidence test:** features defend their claims the way Vials do —
+  `EVIDENCE.md` as a pattern everywhere.
+- **Real-data test:** must demo on a real recording/replay/live rig, never
+  a synthetic happy path.
+- **Subtraction test:** every phase deletes or merges something.
+
+## The large-scale shape
+
+Three planes, one symmetric core:
+
+- **Truth plane** (Rust core): measure, calibrate, detect, guard, refuse,
+  log. Slow, conservative, never compromised.
+- **Meaning plane** (science + apps): cheminformatics, ontology, domain
+  Vials, rules. Fast-moving, sandboxed, permissioned — always *over* the
+  truth plane, never under it.
+- **Market plane** (artifacts that leave the process): `.osmell` files,
+  Vials, rules, reports, model cards. The things that circulate and make it
+  a standard.
+
+Sensing and actuation are symmetric doors through the same guarded core.
 
 ## Layer map
 
@@ -42,6 +114,8 @@ claim ladder's honesty — see `GUIDE.md`).
 
 ## Settled decisions
 
+**Platform direction**
+
 1. **SETTLED — Driver contract open from day one.** Anyone's sensors and
    actuators join by declaring typed capabilities; we implement narrowly
    (reference firmware first) but the spec is public from the start.
@@ -52,18 +126,45 @@ claim ladder's honesty — see `GUIDE.md`).
 3. **SETTLED — Safety hardline from day one (output side).** Every actuator
    command passes the core: declared agent (what substance), declared
    ceilings/ranges, interlocks, manifest-logged (Invariant 5 applied to
-   actions), E-stop that never depends on UI. Invariant 1/2 thinking extends
-   to output: no actuation without a declared agent; rules may only
-   reference what the invariants allow (broad channels can't trigger
-   compound-ID rules).
+   actions), E-stop that never depends on UI. Invariant 1/2 thinking
+   extends to output: no actuation without a declared agent; rules may
+   only reference what the invariants allow.
 4. **SETTLED — Vials get actuation scopes.** Permission prompts + user-side
-   nuance settings; requests always pass the guarded core. Vials become
-   closed-loop experiment programs.
+   nuance settings; requests always pass the guarded core.
 5. **SETTLED — Science modules wire in as rule conditions / Analyse /
-   reports**, not as their own UI panels. A module with no consumer is a gap,
-   not a feature.
+   reports**, not as their own UI panels. A module with no consumer is a
+   gap, not a feature.
 6. **SETTLED — Parked on purpose:** headless daemon, Vial signing,
-   wet-chemistry/synthesis. No pull yet; revisit when a real user needs it.
+   wet-chemistry/synthesis. Revisit when a real user needs them.
+7. **SETTLED — Licensing:** MIT. Core and contracts stay open forever; the
+   moat is the default experience + ecosystem.
+
+**Implementation calls (2026-12-25, user-first rationale)**
+
+8. **SETTLED — Rules authoring:** file-based YAML first; in-app form only
+   after a real population asks. Files are shareable, reviewable,
+   versionable, and work headless later; a form is UI debt implying a
+   fixed feature set.
+9. **SETTLED — Vial grants:** remember-and-revoke per Vial, re-prompt when
+   the pinned hash changes. Per-session nagging trains reflexive consents
+   (permission fatigue); hash change = new code = new consent.
+10. **SETTLED — Confirmation classes (graduated trust):**
+    (a) agentless environmental actions (purge/vent) — no confirmation;
+    (b) agent emission within declared ceiling — first-run confirm,
+    remembered;
+    (c) new agent, envelope override, or ceiling breach — always confirm,
+    prominent.
+11. **SETTLED — Driver spec home:** `docs/` beside the reference
+    implementation; extract to a standalone repo only when a third party
+    actually adopts. Premature repos are tombstones.
+12. **SETTLED — Registry boundary (fence, not merge):** `src/sensors/` is
+    ingest interpretation (raw → feature); `src/channels/` is meaning
+    declaration (specificity, physical model); the `VialHostSnapshot` is
+    the single boundary object. Two registries with distinct jobs, one
+    snapshot, no third registry.
+13. **SETTLED — Headless:** parked, but hedged — keep the Rust core a lib,
+    keep the Tauri layer thin, never let UI logic migrate into the core.
+    Then headless is a build target away, not a rewrite away.
 
 ## Phases (proposed order)
 
@@ -77,30 +178,38 @@ claim ladder's honesty — see `GUIDE.md`).
 - **P4 Vial scopes:** permission model + prompts + revoke UX.
 - **P5 Science wiring:** capability/confounds/transfer/report become rule
   conditions, Analyse features, publication exports.
-- **P6 Consolidation + SDK polish:** one canonical channel registry (see
-  open question), one host snapshot; docs/examples for external builders.
+- **P6 Consolidation + SDK polish:** enforce the registry fence (decision
+  12); docs/examples for external builders.
 
-## Open questions (decide before the phase that needs them)
+Every phase ends with a subtraction review (what did we delete/merge?).
 
-1. **Rules authoring:** file-based YAML first, in-app form later? (lean: yes)
-2. **Vial grants:** remember-and-revoke per Vial, re-prompt when the pinned
-   hash changes? (lean: yes)
-3. **Driver spec home:** `docs/` now, split to a standalone spec repo when
-   third parties adopt? (lean: yes)
-4. **"Dangerous" default class:** anything emitting a declared agent or
-   running past a duration ceiling needs explicit confirmation — is that
-   the right line?
-5. **Registry consolidation:** `src/channels/registry.ts` (specificity) vs
-   `src/sensors/profiles.ts` (ingest) vs `vialHost.ts` snapshot — which is
-   canonical? One registry, one snapshot; audit before merging.
-6. **Headless daemon:** stay parked? (lean: park until a real headless rig
-   exists)
+## OPEN — strategic forks (the real discussion)
+
+These shape everything downstream; decide before the phase that needs them.
+
+1. **The wedge user.** Researchers + makers first (they produce the
+   artifacts — Vials, drivers, datasets — that create platform density;
+   industry follows density)? Or a different first user? *Lean:
+   researchers + makers.*
+2. **The chemistry boundary.** Informatics + smell I/O only
+   (structure↔percept, target selection, scent dosing)? Wet-lab
+   synthesis stays out — we let lab-automation platforms consume our
+   contracts. *Lean: stay on our side of the line.*
+3. **Standards strategy.** Emergent (best tool wins; recruit whoever
+   shows up) vs evangelized (lobby hardware partners early). *Lean:
+   emergent, with beautifully published specs.*
+4. **The v1.0 moment.** Proposed definition of "the platform is real":
+   a stranger connects a device we've never seen via the spec, writes a
+   rule in a weekend, it does something real, and shares the result as
+   files that work elsewhere. Agree on this target, and every phase gets
+   judged by its distance to it.
 
 ## Gaps & debt (tracked, not scheduled)
 
 - Actuation chain L1→L2→L5→L6 (the phases above).
 - L4 science modules have zero consumers.
-- Registry/snapshot duplication audit (open question 5).
+- Registry/snapshot fence not yet enforced in code (decision 12 is the
+  design; audit lands in P6).
 - Debris to delete once confirmed: `tests/app.test.ts`,
   `playwright.config.ts` (rewrite-era Playwright test for UI that doesn't
   exist), `restore_css.py`, `update_css.py` (rewrite-era scripts).
@@ -110,6 +219,10 @@ claim ladder's honesty — see `GUIDE.md`).
 
 ## Change log
 
+- **2026-12-25 — v0.2:** purpose, philosophy, problem→layer mapping, value
+  governance tests, three-plane shape. All six implementation questions
+  settled (decisions 8–13). OPEN list replaced with the four strategic
+  forks. Licensing confirmed MIT.
 - **2026-12-25 — v0.1:** initial capture of the platform discussion. Actuator
   layer settled (open contract, guarded core, rules-not-scripts, Vial scopes,
-  hardline safety). Phases P1–P6 proposed. Six open questions recorded.
+  hardline safety). Phases P1–P6 proposed.
