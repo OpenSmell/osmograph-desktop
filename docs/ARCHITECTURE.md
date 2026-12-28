@@ -1,6 +1,6 @@
 # Osmograph Platform Architecture
 
-Status: **draft v0.2 — 2026-12-25.** Living document and alignment record
+Status: **draft v0.4 — 2026-12-28.** Living document and alignment record
 between sessions. Decisions are marked **SETTLED** (agreed, build against
 them) or **OPEN** (strategic forks — decide before the phase that needs
 them). Update this file whenever a decision lands or a phase completes.
@@ -114,8 +114,9 @@ Sensing and actuation are symmetric doors through the same guarded core.
 
 ## Capability planner (target → array) — design
 
-Status: **design settled in discussion (2026-12-28). Not yet built.** This is
-the first named consumer of the L4 science layer.
+Status: **built as the Array Stage (2026-12-28).** This is the first named
+consumer of the L4 science layer (`src/capability/planner.ts`, wired into
+`src/main.ts`).
 
 **Task:** given a target (what the user wants to detect/tell apart/monitor),
 tell them what array to buy — before they spend anything. Honest, actionable,
@@ -166,19 +167,34 @@ or "nothing yet" → fixture plan) → candidates + constraints (specificity
 allowed, cost cap, drift ceiling, power, chip-pick, honest tier shown) →
 curve + verdict + ranked channels + residual confusion.
 
-**One screen:**
-1. Task picker
-2. The curve — performance vs. channel count, knee marked
-3. Ranked channels — marginal contribution each, so you see what each one buys
-4. Residual confusion — what still fails (with the recommended next move)
+**One spatial bench (Array Stage, Analyse):**
 
-**Lean for location:** one sub-view in Analyse, beside Separability (same
-question class — "can I do this?"). **Open decisions:** Fisher-direction
-marginal vs simpler separation margin (lean: Fisher — theorem-backed,
-matches the repo's engine); knee as an opinion-marked suggestion vs fully
-opinion-free (lean: marked "your call"); "nothing yet" default with
-fixture-plan guidance (lean: yes); and where exactly it lives (lean:
-sub-view in Analyse).
+The first draft used a 3-step card form with fixed substance and sensor chip
+lists. Rejected: fixed pickers are orthogonal to the real question, which is
+open-ended ("what is this sample, what differs physically, what in my world
+could resolve it?"). The built interaction is a contrast bench, not a form:
+
+1. **Free-form contrast line** — any two subjects typed in plain language
+   (samples, batches, concentrations, conditions). Nothing is selected from a
+   fixed list; an optional line declares what differs physically, default
+   `unknown`.
+2. **Direct-manipulation vector stage** — subjects are σ-radius clouds whose
+   distance is `√Fisher`; sensor channels are draggable vectors on the
+   discrimination / common-mode plane. Dragging a tip declares its signed
+   response to A and B; the overlap lens *is* the residual confusion, and a
+   measured bracket shows how much discrimination is still needed.
+3. **Open channel sources** — measured response signatures computed from the
+   user's own matching library recordings (with replicate scatter as noise),
+   imported driver/spec files (JSON/CSV), or vectors declared on the stage.
+   Every vector carries `measured / spec-sheet / curated / unknown`; unknown
+   and missing-noise vectors are drawn as ghosts and excluded from the score.
+4. **One telemetry strip** — separation in σ, verdict, tier census, and the
+   concrete falsifying next move (recording protocol or steering direction).
+
+**Subtraction:** deleted the task picker, fixed substance/candidate chips,
+cost/SNR form fields, frontier chart, ranked-channel bars, and the separate
+residual/honesty cards. Confusion and next move are now geometry plus one
+readout line.
 
 
 ## Settled decisions
@@ -288,6 +304,7 @@ These shape everything downstream; decide before the phase that needs them.
 
 ## Change log
 
+- **2026-12-28 — v0.4:** Array Stage built — replaced the rejected fixed-picker form with a free-form spatial contrast bench, draggable provenance-tagged response vectors, measured seeding from library recordings, open JSON/CSV spec import, and geometry-as-confusion. Planner engine wired in (`computePlanner`).
 - **2026-12-28 — v0.3:** capability planner design captured (target → array, Fisher-direction marginal estimator, 4-parameter sensor spec, LOSO with N<4 honesty, Pareto frontier + knee, residual confusion, Socratic goals ingestion). Implementation calls outstanding.
 
 - **2026-12-25 — v0.2:** purpose, philosophy, problem→layer mapping, value

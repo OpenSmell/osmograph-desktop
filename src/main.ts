@@ -14,6 +14,7 @@ import * as VialRuntime from './vialRuntime';
 import * as VialProfile from './vialProfile';
 import { fetchVialRegistry, type RegistryVialEntry } from './vialRegistry';
 import { GUIDE_SECTIONS, guideSection } from './guide';
+import { computePlanner } from './capability/planner';
 
 // Read a design token from :root once; canvas code must not re-hardcode the
 // same colors the CSS already owns, or a future theme change silently forks.
@@ -722,6 +723,7 @@ const SOURCE_VIEWS: Record<string, SourceViewSpec> = {
   smells: { workspace: 'explore', id: 'src-smells' },
   compare: { workspace: 'analyse', id: 'panel-compare' },
   check: { workspace: 'analyse', id: 'src-check' },
+  plan: { workspace: 'analyse', id: 'src-target' },
   recipes: { workspace: 'analyse', id: 'panel-recipe' },
   train: { workspace: 'analyse', id: 'panel-train' },
   changelog: { workspace: 'analyse', id: 'src-changelog' },
@@ -750,6 +752,7 @@ function installWorkspaceShell(): void {
   move('src-check', 'analyseBody');
   move('panel-recipe', 'analyseBody');
   move('panel-train', 'analyseBody');
+  move('src-target', 'analyseBody');
   move('src-changelog', 'analyseBody');
   move('src-vials', 'panel-vials');
   move('panel-fleet', 'rigBody');
@@ -797,6 +800,7 @@ function showWorkspaceView(src: string): void {
   if (src === 'smells') void renderSmellGallery();
   else if (src === 'compare') requestAnimationFrame(() => updateCompare());
   else if (src === 'check') void renderCheckView(true);
+  else if (src === 'plan') renderArrayStage();
   else if (src === 'recipes') void refreshRecipes();
   else if (src === 'changelog') renderChangeLog();
   else if (src === 'vials') renderVials();
@@ -7628,6 +7632,780 @@ document.getElementById('checkMatrixTrain')?.addEventListener('click', () => {
   showWorkspaceView('train');
   renderTrain();
 });
+
+// ── Array Stage ──────────────────────────────────────────────────────────
+// A contrast bench, not a form: name any two things to tell apart, steer
+// sensor response vectors directly on the stage, read separation as geometry.
+// Subjects are free text; channels come from real recordings, imported driver
+// specs, or declarations. Unknown stays unknown — never inferred from a name.
+
+type StageTier = 'measured' | 'spec-sheet' | 'curated' | 'unknown';
+
+interface StageVector {
+  id: string;
+  name: string;
+  a: number;
+  b: number;
+  noise: number | null;
+  tier: StageTier;
+  source: string;
+  sessions: number;
+}
+
+interface StageState {
+  a: string;
+  b: string;
+  assumption: string;
+  vectors: StageVector[];
+  hoverId: string | null;
+  dragId: string | null;
+  inlineMode: 'closed' | 'declare' | 'tier' | 'noise';
+  inlineTargetId: string | null;
+  selectedTier: StageTier | null;
+  measuredFor: string;
+  loadedToken: string;
+}
+
+const stage: StageState = {
+  a: '', b: '', assumption: '',
+  vectors: [], hoverId: null, dragId: null,
+  inlineMode: 'closed', inlineTargetId: null, selectedTier: null,
+  measuredFor: '', loadedToken: '',
+};
+
+let stageCounter = 0;
+let stageHoverPixel: { x: number; y: number } | null = null;
+const stageCanvas = () => document.getElementById('csStage') as HTMLCanvasElement | null;
+const stageOpen = () => !!document.getElementById('src-target')?.classList.contains('active');
+
+function stageTierFrom(raw: string | null | undefined): StageTier {
+  const t = (raw || '').trim().toLowerCase();
+  if (t === 'measured') return 'measured';
+  if (t === 'spec-sheet' || t === 'spec' || t === 'datasheet') return 'spec-sheet';
+  if (t === 'curated' || t === 'estimate' || t === 'curated-estimate') return 'curated';
+  return 'unknown';
+}
+
+function stageVectorGeometry(v: StageVector): { vx: number; vy: number; scored: boolean } {
+  const sigma = v.noise && v.noise > 0 ? v.noise : 1;
+  const vx = (v.a - v.b) / (Math.SQRT2 * sigma);
+  const vy = (v.a + v.b) / (Math.SQRT2 * sigma);
+  const scored = v.tier !== 'unknown' && v.noise !== null && v.noise > 0;
+  return { vx, vy, scored };
+}
+
+function stageScored(): StageVector[] {
+  return stage.vectors.filter(v => stageVectorGeometry(v).scored);
+}
+
+function stageFisher(): number {
+  return stageScored().reduce((sum, v) => {
+    const g = stageVectorGeometry(v);
+    return sum + g.vx * g.vx;
+  }, 0);
+}
+
+function stageScale(W: number, H: number): number {
+  return Math.max(24, Math.min(54, Math.min(W, H) / 8));
+}
+
+function stageOrigin(W: number, H: number): { x: number; y: number } {
+  return { x: W / 2, y: H / 2 };
+}
+
+function stagePlan(sessions: number): ReturnType<typeof computePlanner> {
+  const a = stage.a.trim() || 'A';
+  const b = stage.b.trim() || 'B';
+  const specs = stageScored().map(v => ({
+    id: v.id,
+    name: v.name,
+    specificityClass: 'broad' as const,
+    physicalModel: 'index' as const,
+    sensitivities: { [a]: v.a, [b]: v.b },
+    noiseStd: v.noise,
+    driftPerHour: null, warmupSec: null, responseTimeSec: null,
+    cost: null, powerW: null,
+    provenance: v.tier,
+  }));
+  return computePlanner(
+    { task: 'discriminate', analytes: [a, b] },
+    specs,
+    { snr: 10, sessions },
+  );
+}
+
+// ── Measured responses from the user's own library ────────────────────────
+
+function stageMatchCard(name: string): SmellCardData | null {
+  const q = name.trim().toLowerCase();
+  if (!q) return null;
+  const exact = smellCards.find(c => c.key === q || c.substance.toLowerCase() === q);
+  if (exact) return exact;
+  const words = q.split(/[^a-z0-9]+/).filter(w => w.length > 2);
+  if (!words.length) return null;
+  const scored = smellCards.map(c => {
+    const hay = `${c.key} ${c.substance.toLowerCase()}`;
+    return { card: c, score: words.filter(w => hay.includes(w)).length };
+  }).filter(x => x.score > 0).sort((x, y) => y.score - x.score);
+  return scored[0]?.score === words.length ? scored[0].card : null;
+}
+
+async function stageReplicateValues(card: SmellCardData): Promise<{ channels: string[]; rows: number[][] } | null> {
+  const usable = card.records.filter(r => !!r.file_id);
+  const groups = new Map<string, { channels: string[]; rows: number[][] }>();
+  for (const r of usable) {
+    const series = await loadCompareSeries(r.file_id!);
+    if (!series || !series.channels.length) continue;
+    const sig = series.channels.join('\u0000');
+    let g = groups.get(sig);
+    if (!g) { g = { channels: series.channels.slice(), rows: [] }; groups.set(sig, g); }
+    g.rows.push(series.channels.map((_, ci) => {
+      const norm = cmpNorm(series, ci);
+      return norm && norm.length ? meanOf(norm.slice(Math.floor(norm.length * 0.4))) : NaN;
+    }));
+  }
+  const best = [...groups.values()].sort((x, y) => y.rows.length - x.rows.length)[0];
+  return best || null;
+}
+
+async function stageLoadMeasured(): Promise<void> {
+  const a = stage.a.trim(), b = stage.b.trim();
+  if (!a || !b || a.toLowerCase() === b.toLowerCase()) return;
+  const token = `${a}\u0000${b}`;
+  stage.loadedToken = token;
+  const cardA = stageMatchCard(a), cardB = stageMatchCard(b);
+  if (!cardA || !cardB || cardA.key === cardB.key) {
+    stage.vectors = stage.vectors.filter(v => !v.source.startsWith('recordings'));
+    stage.measuredFor = 'none';
+    renderStage();
+    return;
+  }
+  const [fpA, fpB, repA, repB] = await Promise.all([
+    ensureMean(cardA), ensureMean(cardB),
+    stageReplicateValues(cardA), stageReplicateValues(cardB),
+  ]);
+  if (stage.loadedToken !== token) return;
+  if (!fpA || !fpB || !repA || !repB) {
+    stage.vectors = stage.vectors.filter(v => !v.source.startsWith('recordings'));
+    stage.measuredFor = 'none';
+    renderStage();
+    return;
+  }
+  const vectors: StageVector[] = [];
+  for (let i = 0; i < fpA.channels.length; i++) {
+    const ch = fpA.channels[i];
+    const j = fpB.channels.indexOf(ch);
+    if (j < 0) continue;
+    const av = fpA.values[i], bv = fpB.values[j];
+    if (!Number.isFinite(av) || !Number.isFinite(bv)) continue;
+    const deviations: number[] = [];
+    const pushDev = (rows: number[][], idx: number, mean: number) => {
+      for (const row of rows) {
+        const v = row[idx];
+        if (Number.isFinite(v)) deviations.push(v - mean);
+      }
+    };
+    pushDev(repA.rows, i, av);
+    pushDev(repB.rows, j, bv);
+    const enough = repA.rows.length >= 2 && repB.rows.length >= 2 && deviations.length >= 4;
+    const meanSq = deviations.reduce((s, d) => s + d * d, 0) / Math.max(1, deviations.length);
+    const noise = enough ? Math.max(0.03, Math.sqrt(meanSq)) : null;
+    vectors.push({
+      id: `m${++stageCounter}`,
+      name: ch,
+      a: av, b: bv,
+      noise,
+      tier: 'measured',
+      source: `recordings · ${cardA.substance} / ${cardB.substance}`,
+      sessions: Math.min(repA.rows.length, repB.rows.length),
+    });
+  }
+  const declared = stage.vectors.filter(v => !v.source.startsWith('recordings'));
+  stage.vectors = [...declared, ...vectors];
+  stage.measuredFor = `${token} · ${vectors.length} channel${vectors.length === 1 ? '' : 's'} · ${cardA.substance} vs ${cardB.substance}`;
+  renderStage();
+}
+
+// ── Import an open spec descriptor (JSON or CSV) ──────────────────────────
+
+function stageImportText(text: string, filename: string): number {
+  const a = stage.a.trim() || 'A';
+  const b = stage.b.trim() || 'B';
+  let items: Array<Record<string, unknown>> = [];
+  const trimmed = text.trim();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(trimmed); } catch { return 0; }
+    const root = Array.isArray(parsed) ? parsed
+      : (parsed && typeof parsed === 'object'
+        ? ((parsed as Record<string, unknown>).channels
+          ?? (parsed as Record<string, unknown>).sensors
+          ?? (parsed as Record<string, unknown>).data) : null);
+    if (Array.isArray(root)) items = root.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object');
+  } else {
+    const lines = trimmed.split(/\r?\n/).filter(Boolean);
+    if (lines.length < 2) return 0;
+    const delim = lines[0].includes('\t') ? '\t' : ',';
+    const head = lines[0].split(delim).map(s => s.trim().toLowerCase());
+    for (const line of lines.slice(1)) {
+      const cells = line.split(delim).map(s => s.trim());
+      const row: Record<string, unknown> = {};
+      head.forEach((h, i) => { row[h] = cells[i] ?? ''; });
+      items.push(row);
+    }
+  }
+  const added: StageVector[] = [];
+  for (const item of items) {
+    const name = String(item.name ?? item.id ?? item.channel ?? '').trim();
+    if (!name) continue;
+    const responses = (item.responses && typeof item.responses === 'object')
+      ? item.responses as Record<string, unknown> : null;
+    const pick = (keys: string[], fallbackA: string, fallbackB: string): [number, number] => {
+      const find = (list: string[]) => {
+        for (const k of list) {
+          const v = item[k];
+          if (typeof v === 'number' && Number.isFinite(v)) return v;
+          if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
+        }
+        return null;
+      };
+      let av = find(keys.map(k => `${k}_a`).concat(keys, ['a', 'response_a', 'subject_a']));
+      let bv = find(keys.map(k => `${k}_b`).concat(keys, ['b', 'response_b', 'subject_b']));
+      if (responses) {
+        for (const [k, v] of Object.entries(responses)) {
+          const n = typeof v === 'number' ? v : Number(v);
+          if (!Number.isFinite(n)) continue;
+          if (k.toLowerCase() === a.toLowerCase() || k.toLowerCase() === fallbackA) av = n;
+          if (k.toLowerCase() === b.toLowerCase() || k.toLowerCase() === fallbackB) bv = n;
+        }
+      }
+      return [av ?? 0, bv ?? 0];
+    };
+    const [av, bv] = pick(['response', 'value', 'signal'], 'a', 'b');
+    const rawNoise = item.noiseStd ?? item.noise_std ?? item.noise ?? item.sigma;
+    const noise = rawNoise === undefined || rawNoise === null || rawNoise === ''
+      ? null : Number(rawNoise);
+    const sessions = Number(item.sessions ?? 0);
+    added.push({
+      id: `i${++stageCounter}`,
+      name,
+      a: av, b: bv,
+      noise: Number.isFinite(noise) && (noise as number) > 0 ? (noise as number) : null,
+      tier: stageTierFrom(String(item.provenance ?? item.tier ?? '')),
+      source: `import · ${filename}`,
+      sessions: Number.isFinite(sessions) && sessions >= 0 ? sessions : 0,
+    });
+  }
+  stage.vectors = added;
+  return added.length;
+}
+
+// ── Inline declaration (keyboard-only, no cards) ──────────────────────────
+
+function stageInlineOpen(mode: StageState['inlineMode'], targetId: string | null = null): void {
+  stage.inlineMode = mode;
+  stage.inlineTargetId = targetId;
+  const box = document.getElementById('csInline');
+  const label = document.getElementById('csInlineLabel');
+  const input = document.getElementById('csInlineInput') as HTMLInputElement | null;
+  const hint = document.getElementById('csInlineHint');
+  if (!box || !input || !label || !hint) return;
+  box.classList.add('open');
+  if (mode === 'declare') {
+    label.textContent = 'CHANNEL NAME';
+    input.value = '';
+    input.placeholder = 'any channel or part number';
+    hint.textContent = 'enter · then declare provenance';
+  } else if (mode === 'tier') {
+    label.textContent = 'PROVENANCE';
+    input.value = '';
+    input.placeholder = 'M / S / E';
+    hint.textContent = 'measured / spec-sheet / estimate · esc to leave unknown';
+  } else {
+    label.textContent = 'NOISE σ';
+    input.value = '';
+    input.placeholder = 'e.g. 0.20';
+    hint.textContent = 'relative std in response units · required to score';
+  }
+  input.focus();
+}
+
+function stageInlineClose(): void {
+  stage.inlineMode = 'closed';
+  stage.inlineTargetId = null;
+  stage.selectedTier = null;
+  document.getElementById('csInline')?.classList.remove('open');
+}
+
+function stageInlineSubmit(raw: string): void {
+  const value = raw.trim();
+  const target = stage.vectors.find(v => v.id === stage.inlineTargetId);
+  if (stage.inlineMode === 'declare') {
+    const name = value || `CH-${stage.vectors.length + 1}`;
+    const v: StageVector = {
+      id: `d${++stageCounter}`, name,
+      a: 0.6, b: -0.6, noise: null, tier: 'unknown',
+      source: 'declared on stage', sessions: 0,
+    };
+    stage.vectors.push(v);
+    stageInlineOpen('tier', v.id);
+    drawStage();
+    return;
+  }
+  if (stage.inlineMode === 'tier' && target) {
+    const t = value.toLowerCase().startsWith('m') ? 'measured'
+      : value.toLowerCase().startsWith('s') ? 'spec-sheet'
+        : value.toLowerCase().startsWith('e') ? 'curated' : null;
+    if (!t) { stageInlineClose(); drawStage(); return; }
+    target.tier = t;
+    if (t === 'curated') {
+      // Curated tier explicitly carries an estimated noise floor; never bridged to spec/measured.
+      target.noise = 0.35;
+      target.source = 'declared · curated estimate (noise σ=0.35 estimated)';
+      stageInlineClose();
+    } else {
+      stageInlineOpen('noise', target.id);
+    }
+    renderStage();
+    return;
+  }
+  if (stage.inlineMode === 'noise' && target) {
+    const n = parseFloat(value);
+    if (Number.isFinite(n) && n > 0) {
+      target.noise = n;
+      target.source = `${target.tier === 'measured' ? 'declared · measured' : 'declared · spec-sheet'} (σ=${n})`;
+    }
+    stageInlineClose();
+    renderStage();
+  }
+}
+
+// ── Canvas render ─────────────────────────────────────────────────────────
+
+function drawStage(): void {
+  const canvas = stageCanvas();
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 20 || rect.height < 20) return;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.floor(rect.width * dpr);
+  canvas.height = Math.floor(rect.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const W = rect.width, H = rect.height;
+  const S = stageScale(W, H);
+  const O = stageOrigin(W, H);
+  const ink = cssToken('--text-0');
+  const ink2 = cssToken('--text-2');
+  const muted = cssToken('--text-3');
+  const border = cssToken('--border');
+  const paper = cssToken('--bg-0');
+  const cyan = cssToken('--cyan');
+  const yellow = cssToken('--yellow');
+  const red = cssToken('--red');
+
+  ctx.fillStyle = paper;
+  ctx.fillRect(0, 0, W, H);
+
+  // Fine instrument grid in σ units.
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 1;
+  ctx.globalAlpha = 0.55;
+  for (let x = O.x % S; x < W; x += S) {
+    ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, 0); ctx.lineTo(Math.round(x) + .5, H); ctx.stroke();
+  }
+  for (let y = O.y % S; y < H; y += S) {
+    ctx.beginPath(); ctx.moveTo(0, Math.round(y) + .5); ctx.lineTo(W, Math.round(y) + .5); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Discrimination axis + decision boundary.
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, O.y + .5); ctx.lineTo(W, O.y + .5); ctx.stroke();
+  ctx.setLineDash([3, 4]);
+  ctx.strokeStyle = muted;
+  ctx.beginPath(); ctx.moveTo(O.x + .5, 0); ctx.lineTo(O.x + .5, H); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = muted;
+  ctx.font = '8px "Geist Mono", monospace';
+  ctx.textBaseline = 'top';
+  ctx.fillText('DECISION BOUNDARY', O.x + 5, 10);
+
+  ctx.fillStyle = muted;
+  ctx.font = '8px "Geist Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  for (let k = 1; k * S < Math.max(O.x, W - O.x); k++) {
+    for (const dir of [-1, 1]) {
+      const x = O.x + dir * k * S;
+      if (x < 20 || x > W - 20) continue;
+      ctx.fillText(`${k}σ`, x, O.y + 5);
+    }
+  }
+  ctx.textAlign = 'left';
+  ctx.fillText('HORIZONTAL · DISCRIMINATION (σ)', 14, 10);
+  ctx.fillText('VERTICAL · COMMON-MODE / NUISANCE (σ)', 14, 22);
+  ctx.fillStyle = ink2;
+  ctx.fillText('━━ measured   ─ spec-sheet   ··· curated estimate   ┄ unknown (excluded)', 14, H - 20);
+
+  const F = stageFisher();
+  const D = Math.sqrt(F);
+  const ax = O.x - (D / 2) * S;
+  const bx = O.x + (D / 2) * S;
+
+  // Overlap lens — confusion drawn as geometry, not asserted in a box.
+  if (D < 4 && (stage.a.trim() || stage.b.trim())) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(ax, O.y, S, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = D < Math.SQRT2 ? 'rgba(225,29,72,0.12)' : 'rgba(161,98,7,0.12)';
+    ctx.beginPath();
+    ctx.arc(bx, O.y, S, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Subject clouds: 1σ solid, 2σ dashed.
+  const coincident = D < 0.6;
+  const drawCloud = (x: number, label: string, tag: string, warn: boolean, stack: number) => {
+    ctx.strokeStyle = warn ? red : cyan;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(x, O.y, S, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([3, 4]);
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(x, O.y, S * 2, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = ink;
+    ctx.font = '600 10px "Geist Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tag, x, O.y - S - 10 - stack * 13);
+    ctx.font = '11px "Geist", sans-serif';
+    ctx.fillStyle = ink2;
+    const short = label.length > 26 ? label.slice(0, 25) + '…' : label;
+    ctx.fillText(short || (tag === 'A' ? 'subject A' : 'subject B'), x, O.y + S + 14 + stack * 15);
+  };
+  drawCloud(ax, stage.a.trim(), 'A', F < 2, 0);
+  drawCloud(bx, stage.b.trim(), 'B', F < 2, coincident ? 1 : 0);
+
+  // The remaining gap to a usable verdict, drawn as a measured span.
+  if (stage.a.trim() && stage.b.trim() && stageScored().length && F < 9) {
+    const targetD = F < 2 ? Math.SQRT2 : 3;
+    const needed = targetD - D;
+    const from = O.x + (D / 2) * S + S;
+    const to = O.x + (targetD / 2) * S + S;
+    const y = O.y + S + (coincident ? 48 : 32);
+    ctx.strokeStyle = F < 2 ? red : yellow;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(from, y - 4); ctx.lineTo(from, y + 4);
+    ctx.moveTo(from, y); ctx.lineTo(to, y);
+    ctx.moveTo(to, y - 4); ctx.lineTo(to, y + 4);
+    ctx.stroke();
+    ctx.fillStyle = F < 2 ? red : yellow;
+    ctx.font = '9px "Geist Mono", monospace';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillText(`NEED +${needed.toFixed(1)}σ TO ${F < 2 ? 'SEPARABLE' : 'ROBUST'}`, (from + to) / 2, y + 6);
+  }
+
+  // Sensor vectors.
+  for (const v of stage.vectors) {
+    const g = stageVectorGeometry(v);
+    const tx = O.x + g.vx * S;
+    const ty = O.y - g.vy * S;
+    const hovered = stage.hoverId === v.id || stage.dragId === v.id;
+    ctx.save();
+    ctx.strokeStyle = v.tier === 'measured' ? cyan
+      : v.tier === 'unknown' ? muted : ink;
+    ctx.lineWidth = hovered ? 2.5 : 1.5;
+    if (v.tier === 'spec-sheet') ctx.setLineDash([7, 3]);
+    else if (v.tier === 'curated') ctx.setLineDash([2, 3]);
+    else if (v.tier === 'unknown') ctx.setLineDash([4, 5]);
+    ctx.globalAlpha = v.tier === 'unknown' ? 0.65 : 1;
+    ctx.beginPath(); ctx.moveTo(O.x, O.y); ctx.lineTo(tx, ty); ctx.stroke();
+    ctx.setLineDash([]);
+    // Handle
+    ctx.fillStyle = paper;
+    ctx.beginPath(); ctx.arc(tx, ty, hovered ? 7 : 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    if (v.tier === 'unknown') {
+      ctx.fillStyle = muted;
+      ctx.font = '600 9px "Geist Mono", monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('?', tx, ty + .5);
+    }
+    // Label near tip
+    ctx.fillStyle = hovered ? ink : ink2;
+    ctx.font = `${hovered ? '600 ' : ''}9px "Geist Mono", monospace`;
+    ctx.textAlign = tx > W - 120 ? 'right' : 'left';
+    ctx.textBaseline = 'bottom';
+    const tierMark = v.tier === 'measured' ? 'M' : v.tier === 'spec-sheet' ? 'S'
+      : v.tier === 'curated' ? 'E' : '?';
+    const delta = g.scored ? `Δ${g.vx >= 0 ? '+' : ''}${g.vx.toFixed(1)}σ` : 'unscored';
+    const name = v.name.length > 22 ? v.name.slice(0, 21) + '…' : v.name;
+    ctx.fillText(`${tierMark} ${name} · ${delta}`, tx + (tx > W - 120 ? -10 : 10), ty - 7);
+    ctx.restore();
+  }
+
+  // Empty stage guidance — spatial, no boxes.
+  if (!stage.vectors.length) {
+    ctx.fillStyle = ink;
+    ctx.font = '600 11px "Geist Mono", monospace';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('NO DECLARED RESPONSE', O.x, O.y - 58);
+    ctx.fillStyle = ink2;
+    ctx.font = '10px "Geist", sans-serif';
+    ctx.fillText('Nothing is inferred from a name. Declare a vector, import a driver spec,', O.x, O.y - 38);
+    ctx.fillText('or record alternating sessions of these two subjects.', O.x, O.y - 22);
+    ctx.fillStyle = muted;
+    ctx.font = '9px "Geist Mono", monospace';
+    ctx.fillText('DOUBLE-CLICK STAGE OR PRESS + DECLARE VECTOR', O.x, O.y + 54);
+  }
+
+  // Hover telemetry line (inline ink, no card).
+  if (hoveredVector() && stageHoverPixel) {
+    const v = hoveredVector()!;
+    const g = stageVectorGeometry(v);
+    ctx.fillStyle = paper;
+    ctx.fillRect(14, H - 44, Math.min(W - 28, 620), 18);
+    ctx.fillStyle = ink;
+    ctx.font = '9px "Geist Mono", monospace';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const text = `${v.name.toUpperCase()} · ${v.tier.toUpperCase()} · A=${v.a.toFixed(2)} B=${v.b.toFixed(2)} · σ=${v.noise ?? 'unknown'} · ${g.scored ? `Δ${g.vx.toFixed(2)}σ` : 'not scored'} · drag to steer · Del to remove`;
+    ctx.fillText(text.slice(0, 110), 18, H - 35);
+  }
+}
+
+function hoveredVector(): StageVector | null {
+  return stage.vectors.find(v => v.id === stage.hoverId) || null;
+}
+
+function stageHitTest(x: number, y: number): StageVector | null {
+  const canvas = stageCanvas();
+  if (!canvas) return null;
+  const rect = canvas.getBoundingClientRect();
+  const S = stageScale(rect.width, rect.height);
+  const O = stageOrigin(rect.width, rect.height);
+  let best: StageVector | null = null;
+  let bestD = 14;
+  for (const v of stage.vectors) {
+    const g = stageVectorGeometry(v);
+    const tx = O.x + g.vx * S, ty = O.y - g.vy * S;
+    const d = Math.hypot(x - tx, y - ty);
+    if (d < bestD) { bestD = d; best = v; }
+  }
+  return best;
+}
+
+function renderStage(): void {
+  const a = stage.a.trim(), b = stage.b.trim();
+  const scored = stageScored();
+  const F = stageFisher();
+  const D = Math.sqrt(F);
+  const plan = stagePlan(Math.min(...scored.map(v => v.sessions), 999));
+  const status = document.getElementById('csStatus');
+  const sep = document.getElementById('csSep');
+  const verdict = document.getElementById('csVerdict');
+  const move = document.getElementById('csMove');
+  const tiers = document.getElementById('csTiers');
+
+  const hasMeasured = scored.some(v => v.tier === 'measured');
+  const hasEstimated = scored.some(v => v.tier === 'curated');
+  const hasUnknown = stage.vectors.some(v => v.tier === 'unknown' || v.noise === null);
+  const pairReady = !!a && !!b && a.toLowerCase() !== b.toLowerCase();
+
+  if (status) {
+    status.textContent = !pairReady ? 'name a contrast'
+      : !scored.length ? 'prior · no response'
+        : hasMeasured ? 'measured'
+          : hasEstimated ? 'feasibility prior'
+            : 'spec-sheet';
+  }
+  if (sep) {
+    sep.textContent = scored.length ? `${D.toFixed(2)}σ` : '—';
+    sep.className = 'cs-cell-v' + (F >= 2 ? ' ok' : scored.length ? ' bad' : '');
+  }
+  if (verdict) {
+    const v = !pairReady ? '—' : !scored.length ? 'unknown'
+      : F >= 9 ? 'separate' : F >= 2 ? 'fragile' : 'confusable';
+    verdict.textContent = v + (hasEstimated && v !== '—' ? ' · est' : '');
+    verdict.className = 'cs-cell-v' + (F >= 9 ? ' ok' : F >= 2 && scored.length ? ' warn' : scored.length ? ' bad' : '');
+  }
+  if (move) {
+    let text = '';
+    if (!pairReady) {
+      text = 'Name two things to tell apart. They can be anything — samples, batches, concentrations, conditions.';
+    } else if (!scored.length) {
+      text = stage.measuredFor.startsWith(`${a}\u0000${b}`) && stage.measuredFor.endsWith(' · 0 channels')
+        ? 'No shared channels in matching recordings. Import a spec, declare a vector, or record both subjects on the same array.'
+        : 'Record alternating sessions of these two subjects, import a driver spec (JSON/CSV), or declare a vector on the stage.';
+    } else if (F < 2) {
+      text = plan.residual[0]?.recommendedFix || 'Confusable: add a channel whose response differs between A and B. Vertical vectors only track common drift.';
+    } else if (F < 9) {
+      text = `Fragile at ${D.toFixed(2)}σ. Run ≥4 alternating sessions on the same array and check held-out margin — drift can close this gap.`;
+    } else {
+      text = `Separable at ${D.toFixed(2)}σ on ${scored.length} declared channel${scored.length === 1 ? '' : 's'}. Verify with held-out sessions before trusting it.`;
+    }
+    if (hasMeasured && scored.length) {
+      const minS = Math.min(...scored.map(v => v.sessions));
+      if (minS < 4) text += ' Single-session estimate — never a leave-one-out number.';
+    }
+    move.textContent = text;
+  }
+  if (tiers) {
+    const count = (t: StageTier) => stage.vectors.filter(v => v.tier === t).length;
+    tiers.textContent = `${stage.measuredFor && stage.measuredFor.startsWith(`${a}\u0000${b}`) ? stage.measuredFor.split(' · ').slice(2).join(' · ') + ' · ' : ''}measured ${count('measured')} · spec ${count('spec-sheet')} · estimate ${count('curated')} · unknown ${count('unknown')}${hasUnknown && scored.length ? ' · unscored vectors excluded' : ''}${stage.assumption.trim() ? ` · physics: ${stage.assumption.trim()}` : ' · physics: unknown'}`;
+  }
+  drawStage();
+}
+
+// ── Wiring ────────────────────────────────────────────────────────────────
+
+let stageWired = false;
+function renderArrayStage(): void {
+  buildSmellCards();
+  if (!stageWired) {
+    stageWired = true;
+    const aEl = document.getElementById('csA') as HTMLInputElement | null;
+    const bEl = document.getElementById('csB') as HTMLInputElement | null;
+    const asmEl = document.getElementById('csAssumption') as HTMLInputElement | null;
+    const inlineInput = document.getElementById('csInlineInput') as HTMLInputElement | null;
+    const canvas = stageCanvas();
+
+    const onSubject = () => {
+      stage.a = aEl?.value || '';
+      stage.b = bEl?.value || '';
+      const token = `${stage.a.trim()}\u0000${stage.b.trim()}`;
+      if (token !== stage.loadedToken && stage.a.trim() && stage.b.trim()) void stageLoadMeasured();
+      else renderStage();
+    };
+    aEl?.addEventListener('input', onSubject);
+    bEl?.addEventListener('input', onSubject);
+    asmEl?.addEventListener('input', () => { stage.assumption = asmEl.value; renderStage(); });
+
+    document.getElementById('csDeclare')?.addEventListener('click', () => stageInlineOpen('declare'));
+    document.getElementById('csImport')?.addEventListener('click', () => {
+      document.getElementById('csFile')?.click();
+    });
+    document.getElementById('csFile')?.addEventListener('change', async (ev) => {
+      const file = (ev.target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      const n = stageImportText(await file.text(), file.name);
+      (ev.target as HTMLInputElement).value = '';
+      renderStage();
+      if (!n) {
+        const move = document.getElementById('csMove');
+        if (move) move.textContent = `Could not read channels from ${file.name}. Expected JSON (channels/sensors array) or CSV with name,a,b,noise,provenance.`;
+      }
+    });
+
+    inlineInput?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); stageInlineSubmit(inlineInput.value); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); stageInlineClose(); drawStage(); }
+    });
+
+    if (canvas) {
+      const pos = (ev: PointerEvent | MouseEvent) => {
+        const r = canvas.getBoundingClientRect();
+        return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+      };
+      canvas.addEventListener('pointerdown', (ev) => {
+        const p = pos(ev);
+        const hit = stageHitTest(p.x, p.y);
+        if (hit) {
+          stage.dragId = hit.id;
+          stage.hoverId = hit.id;
+          canvas.setPointerCapture(ev.pointerId);
+          drawStage();
+        }
+      });
+      canvas.addEventListener('pointermove', (ev) => {
+        const p = pos(ev);
+        stageHoverPixel = p;
+        if (stage.dragId) {
+          const v = stage.vectors.find(x => x.id === stage.dragId);
+          if (v) {
+            const r = canvas.getBoundingClientRect();
+            const S = stageScale(r.width, r.height);
+            const O = stageOrigin(r.width, r.height);
+            const vx = Math.max(-9, Math.min(9, (p.x - O.x) / S));
+            const vy = Math.max(-9, Math.min(9, (O.y - p.y) / S));
+            const sigma = v.noise && v.noise > 0 ? v.noise : 1;
+            v.a = (vx + vy) * sigma / Math.SQRT2;
+            v.b = (vy - vx) * sigma / Math.SQRT2;
+            if (v.tier === 'unknown') v.source = 'declared on stage · provenance unknown';
+            renderStage();
+          }
+          return;
+        }
+        const hit = stageHitTest(p.x, p.y);
+        const next = hit?.id || null;
+        if (next !== stage.hoverId) { stage.hoverId = next; drawStage(); }
+      });
+      const endDrag = () => { if (stage.dragId) { stage.dragId = null; drawStage(); } };
+      canvas.addEventListener('pointerup', endDrag);
+      canvas.addEventListener('pointercancel', endDrag);
+      canvas.addEventListener('pointerleave', () => {
+        stageHoverPixel = null;
+        if (!stage.dragId) { stage.hoverId = null; drawStage(); }
+      });
+      canvas.addEventListener('dblclick', (ev) => {
+        const p = pos(ev);
+        if (!stageHitTest(p.x, p.y)) stageInlineOpen('declare');
+      });
+      canvas.addEventListener('contextmenu', (ev) => {
+        const p = pos(ev);
+        const hit = stageHitTest(p.x, p.y);
+        if (hit) {
+          ev.preventDefault();
+          stage.vectors = stage.vectors.filter(v => v.id !== hit.id);
+          stage.hoverId = null;
+          renderStage();
+        }
+      });
+    }
+
+    window.addEventListener('keydown', (ev) => {
+      if (!stageOpen() || stage.inlineMode !== 'closed') return;
+      const el = document.activeElement;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return;
+      if ((ev.key === 'Delete' || ev.key === 'Backspace') && stage.hoverId) {
+        ev.preventDefault();
+        stage.vectors = stage.vectors.filter(v => v.id !== stage.hoverId);
+        stage.hoverId = null;
+        renderStage();
+      } else if (ev.key === '+' || ev.key === '=') {
+        ev.preventDefault();
+        stageInlineOpen('declare');
+      } else if (ev.key.toLowerCase() === 'm' || ev.key.toLowerCase() === 's' || ev.key.toLowerCase() === 'e') {
+        const v = stage.vectors.find(x => x.id === stage.hoverId);
+        if (v) {
+          stageInlineOpen('tier', v.id);
+          (document.getElementById('csInlineInput') as HTMLInputElement | null)?.focus();
+        }
+      }
+    });
+
+    const wrap = document.getElementById('csStageWrap');
+    if (wrap && 'ResizeObserver' in window) {
+      new ResizeObserver(() => { if (stageOpen()) drawStage(); }).observe(wrap);
+    }
+  }
+
+  if (!stage.a) stage.a = 'fresh olive oil';
+  if (!stage.b) stage.b = 'rancid olive oil';
+  const aEl = document.getElementById('csA') as HTMLInputElement | null;
+  const bEl = document.getElementById('csB') as HTMLInputElement | null;
+  const asmEl = document.getElementById('csAssumption') as HTMLInputElement | null;
+  if (aEl) aEl.value = stage.a;
+  if (bEl) bEl.value = stage.b;
+  if (asmEl) asmEl.value = stage.assumption;
+  const token = `${stage.a.trim()}\u0000${stage.b.trim()}`;
+  if (token !== stage.loadedToken) void stageLoadMeasured();
+  else renderStage();
+}
 
 async function renderCheckView(force = false): Promise<void> {
   if (force || !smellCards.length) buildSmellCards();
