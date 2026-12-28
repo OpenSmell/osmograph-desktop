@@ -112,6 +112,75 @@ Sensing and actuation are symmetric doors through the same guarded core.
 - **App author:** scaffold (`scripts/create-vial.mjs`) → validate → host →
   install from URL. ✅ today (`AUTHORING.md`).
 
+## Capability planner (target → array) — design
+
+Status: **design settled in discussion (2026-12-28). Not yet built.** This is
+the first named consumer of the L4 science layer.
+
+**Task:** given a target (what the user wants to detect/tell apart/monitor),
+tell them what array to buy — before they spend anything. Honest, actionable,
+never a magic "optimal".
+
+**Method (deliberately not subset-search):**
+
+- **4-parameter sensor spec** — response model (beerLambert / resistive /
+  amperometric / frequency / potentiometric / index) with curve parameters;
+  sensitivity matrix (magnitude AND sign of cross-sensitivities); noise floor
+  + std; dynamics (warm-up, response time); drift class; cost/power/warm-up
+  class; nuisance coupling (pressure/T/RH — Dennler's coupling is already in
+  `confounds`); **provenance** (spec sheet vs measured vs curated estimate vs
+  unknown). Missing parameters stay unknown — never filled in.
+- **Marginal gain on the discrimination direction** — increase in Fisher
+  information along the user-weighted discrimination direction (equivalently,
+  reduction in Cramér-Rao variance floor), i.e.:
+  `gain(C) = ΔFisher(C) − redundancy(C) − cost(C)`.
+  Redundancy = cosine similarity of the two sensors' sensitivity signatures
+  along the discrimination direction — not generic correlation.
+- **Greedy forward selection** — the direction recomputes after each add; a
+  sensor that's weak alone can jump in when the frontier opens a gap nobody
+  else covers. Greedy + recompute is the selection rule, not per-sensor
+  ranking.
+- **Leave-one-session-out validation** — honest, matches the session
+  infrastructure. Held-out sessions must be independent (different rigs/time
+  windows — not twin protocols). **< 4 sessions → report
+  "unvalidated — single-session estimate", never a fabricated LOSO number.**
+  No sessions at all → the honest output is the fixture plan: record N pairs
+  of target vs control; this fixture tightens the estimate.
+- **Cost as a vector** (price, power, warm-up, drift) — a vector, not a
+  scalar. The output is the **frontier**: at each |S| = 1..n, separability
+  vs cost. The knee is informational — nobody is handed "the answer"; the
+  person picks the tradeoff.
+- **Residual confusion** — named failures (which pairs still fail), which
+  null-space direction remains, what's needed to kill it, with the next
+  move attached. Honest limit, computed not asserted.
+
+**Honesty contract (hard):** every number carries its source tier
+(measured / spec-sheet / curated-estimate / unknown). Tiers never bridge
+silently. "Unknown stays unknown" — missing data refuses to show a verdict
+and says exactly what would change that.
+
+**Goals ingestion — Socratic funnel, not a wizard:**
+shape (detect X / tell X from Y / monitor X) → substance (defaults from
+`ANALYTE_CONTEXT` vocabulary) → what you have (sessions / replay / import,
+or "nothing yet" → fixture plan) → candidates + constraints (specificity
+allowed, cost cap, drift ceiling, power, chip-pick, honest tier shown) →
+curve + verdict + ranked channels + residual confusion.
+
+**One screen:**
+1. Task picker
+2. The curve — performance vs. channel count, knee marked
+3. Ranked channels — marginal contribution each, so you see what each one buys
+4. Residual confusion — what still fails (with the recommended next move)
+
+**Lean for location:** one sub-view in Analyse, beside Separability (same
+question class — "can I do this?"). **Open decisions:** Fisher-direction
+marginal vs simpler separation margin (lean: Fisher — theorem-backed,
+matches the repo's engine); knee as an opinion-marked suggestion vs fully
+opinion-free (lean: marked "your call"); "nothing yet" default with
+fixture-plan guidance (lean: yes); and where exactly it lives (lean:
+sub-view in Analyse).
+
+
 ## Settled decisions
 
 **Platform direction**
@@ -218,6 +287,8 @@ These shape everything downstream; decide before the phase that needs them.
   the code gains the `+` joiner or the tests are corrected.
 
 ## Change log
+
+- **2026-12-28 — v0.3:** capability planner design captured (target → array, Fisher-direction marginal estimator, 4-parameter sensor spec, LOSO with N<4 honesty, Pareto frontier + knee, residual confusion, Socratic goals ingestion). Implementation calls outstanding.
 
 - **2026-12-25 — v0.2:** purpose, philosophy, problem→layer mapping, value
   governance tests, three-plane shape. All six implementation questions
