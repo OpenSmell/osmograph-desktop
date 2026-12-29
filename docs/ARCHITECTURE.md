@@ -127,7 +127,10 @@ solved by software alone: hardware form factor, airflow rate, sampling
 geometry, the sensors actually on the market, and how the fixture behaves all
 shape what can be told apart. Do not rebuild an "Array Stage" until that
 rethink lands: decide what, if anything, software should claim here, and what
-the optimal UI/UX is.
+the optimal UI/UX is. Draft system for review: **`docs/ARRAY_DESIGN.md`** —
+four records (Task, Capability, Design, Evidence & Decision) and an
+evidence/experiment loop covering every modality, incumbents and future
+sensors; software only for the computable parts, none approved yet.
 
 The reductionist planner design below (Fisher-direction subset search, sensor
 spec database, cost frontier) remains a north star reference only;
@@ -349,6 +352,10 @@ These shape everything downstream; decide before the phase that needs them.
 
 ## Change log
 
+- **2026-12-29 — Array Design draft:** `docs/ARRAY_DESIGN.md` written for
+  review — modality-agnostic sensing-system design system (Task / Capability /
+  Design / Evidence & Decision records; experiment-first loop; explicit
+  software boundary). No implementation.
 - **2026-12-29 — v0.5 (revised):** Standalone Array Stage and subnav removed.
   The Capability Brief's evidence view is compacted into Separability as the
   **Channel weight** tab beside **Class matrix**, below the four-card check

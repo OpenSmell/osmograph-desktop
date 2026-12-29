@@ -7152,9 +7152,9 @@ async function runCheck(): Promise<void> {
       <p class="check-decision">${checkDecisionHtml(pair)}</p>
       ${sepPairHtml(pair)}
       <div class="check-actions">
-        <button class="mini-btn primary" type="button" data-check-action="save">Save check</button>
-        <button class="mini-btn" type="button" data-check-action="card">Save card</button>
-        <button class="mini-btn" type="button" data-check-action="copy">Copy summary</button>
+        <button class="mini-btn primary" type="button" data-check-action="save" title="Store this verdict in Saved checks on this machine. Reopening it recomputes against the current library.">Save check</button>
+        <button class="mini-btn" type="button" data-check-action="card" title="Download a PNG card of this check.">Save card</button>
+        <button class="mini-btn" type="button" data-check-action="copy" title="Copy a plain-text summary of the verdict, gate and provenance.">Copy summary</button>
       </div>`;
   } catch (err) {
     if (token !== checkToken) return;

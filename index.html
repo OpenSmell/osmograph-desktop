@@ -4534,9 +4534,9 @@
                       <p class="hint">Which smells can this array tell apart? Pick a pair for the leave-one-recording-out verdict first, then browse the class matrix or check which channels carry it. This is the gate before Train — it uses saved replicates.</p>
                     </div>
                     <div class="check-head-actions">
-                      <span class="coord-tag" id="checkStamp">not run</span>
-                      <button class="mini-btn" id="checkSwap" type="button" title="Swap reference and sample">⇄ Swap</button>
-                      <button class="mini-btn primary" id="checkRun" type="button">Run pair</button>
+                      <span class="coord-tag" id="checkStamp" title="Verdict and recording counts for the pair below.">not run</span>
+                      <button class="mini-btn" id="checkSwap" type="button" title="Swap reference and sample and compare in the other direction.">⇄ Swap</button>
+                      <button class="mini-btn" id="checkRun" type="button" title="Recompute this pair from the current library. Choosing a smell below already runs it, so this is only needed after the library changes or a failed read.">Re-run</button>
                     </div>
                   </div>
 
@@ -4544,13 +4544,13 @@
                     <div class="check-pair">
                       <div class="check-pick">
                         <label for="checkRef">Reference</label>
-                        <select id="checkRef"></select>
+                        <select id="checkRef" title="Reference: the baseline smell in this pair. Choosing a smell runs the pair automatically."></select>
                         <canvas id="checkRefPrint" class="check-print"></canvas>
                         <div class="check-pick-meta" id="checkRefMeta">—</div>
                       </div>
                       <div class="check-pick">
                         <label for="checkSample">Sample</label>
-                        <select id="checkSample"></select>
+                        <select id="checkSample" title="Sample: compared against the reference on the same array. Choosing a smell runs the pair automatically."></select>
                         <canvas id="checkSamplePrint" class="check-print"></canvas>
                         <div class="check-pick-meta" id="checkSampleMeta">—</div>
                       </div>
@@ -4576,8 +4576,8 @@
 
                   <section class="sep-detail" aria-label="Separability detail">
                     <div class="sep-tabbar" role="tablist" aria-label="Separability views">
-                      <button class="sep-tab active" type="button" role="tab" id="sepTabMatrix" data-sep-tab="matrix" aria-selected="true" aria-controls="checkMatrixSection">Class matrix</button>
-                      <button class="sep-tab" type="button" role="tab" id="sepTabWeight" data-sep-tab="weight" aria-selected="false" aria-controls="checkWeightPanel">Channel weight</button>
+                      <button class="sep-tab active" type="button" role="tab" id="sepTabMatrix" data-sep-tab="matrix" aria-selected="true" aria-controls="checkMatrixSection" title="Every pair of classes with enough replicates: which smells this array can tell apart.">Class matrix</button>
+                      <button class="sep-tab" type="button" role="tab" id="sepTabWeight" data-sep-tab="weight" aria-selected="false" aria-controls="checkWeightPanel" title="Which channels carry the selected pair, and what dropping one does to the test.">Channel weight</button>
                       <span class="sep-tab-note" id="sepTabNote"></span>
                     </div>
                     <div class="sep-detail-body">
@@ -4608,9 +4608,9 @@
                                 <span class="cw-sub" id="cwSub"></span>
                               </div>
                               <div class="cw-gates" id="cwGates"></div>
-                              <canvas id="cwGauge" class="cw-gauge" aria-label="95% lower bound against the separability gate"></canvas>
+                              <canvas id="cwGauge" class="cw-gauge" aria-label="95% lower bound against the separability gate" title="The bar is the 95% lower bound that must clear 55%; the ring is observed held-out accuracy. Zones: confusable under 30%, fragile 30–55%, separable 55% or more."></canvas>
                               <div class="cw-sec-head"><span>Evidence ridge</span><span class="cw-note" id="cwRidgeNote"></span></div>
-                              <canvas id="cwRidge" class="cw-ridge" aria-label="Each saved recording projected on the separating axis"></canvas>
+                              <canvas id="cwRidge" class="cw-ridge" aria-label="Each saved recording projected on the separating axis" title="Each dot is one saved recording projected onto the strongest included channel features. Descriptive only — it does not replace the verdict statistic."></canvas>
                             </div>
                             <aside class="cw-side">
                               <div class="cw-mv">
@@ -4623,7 +4623,7 @@
                                 <div class="cw-why" id="cwWhy"></div>
                               </div>
                               <div class="cw-actions" id="cwActions" hidden>
-                                <button class="cw-link" type="button" id="cwReset" data-cw-reset>Reset channel test</button>
+                                <button class="cw-link" type="button" id="cwReset" data-cw-reset title="Put every channel back into the test.">Reset channel test</button>
                               </div>
                             </aside>
                           </div>
