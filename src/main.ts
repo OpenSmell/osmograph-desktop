@@ -14,8 +14,7 @@ import * as VialRuntime from './vialRuntime';
 import * as VialProfile from './vialProfile';
 import { fetchVialRegistry, type RegistryVialEntry } from './vialRegistry';
 import { GUIDE_SECTIONS, guideSection } from './guide';
-import { minimalGateFixture, projectReplicates, subsetReplicateSet, trialsToReachLower, wilsonLower95 } from './capability/brief';
-import { MARKER_SUGGESTIONS, coverage, matchMarkers } from './capability/sensing';
+import { projectReplicates, subsetReplicateSet, trialsToReachLower, wilsonLower95 } from './capability/brief';
 
 // Read a design token from :root once; canvas code must not re-hardcode the
 // same colors the CSS already owns, or a future theme change silently forks.
@@ -724,7 +723,6 @@ const SOURCE_VIEWS: Record<string, SourceViewSpec> = {
   smells: { workspace: 'explore', id: 'src-smells' },
   compare: { workspace: 'analyse', id: 'panel-compare' },
   check: { workspace: 'analyse', id: 'src-check' },
-  plan: { workspace: 'analyse', id: 'src-target' },
   recipes: { workspace: 'analyse', id: 'panel-recipe' },
   train: { workspace: 'analyse', id: 'panel-train' },
   changelog: { workspace: 'analyse', id: 'src-changelog' },
@@ -753,7 +751,6 @@ function installWorkspaceShell(): void {
   move('src-check', 'analyseBody');
   move('panel-recipe', 'analyseBody');
   move('panel-train', 'analyseBody');
-  move('src-target', 'analyseBody');
   move('src-changelog', 'analyseBody');
   move('src-vials', 'panel-vials');
   move('panel-fleet', 'rigBody');
@@ -801,7 +798,6 @@ function showWorkspaceView(src: string): void {
   if (src === 'smells') void renderSmellGallery();
   else if (src === 'compare') requestAnimationFrame(() => updateCompare());
   else if (src === 'check') void renderCheckView(true);
-  else if (src === 'plan') renderArrayStage();
   else if (src === 'recipes') void refreshRecipes();
   else if (src === 'changelog') renderChangeLog();
   else if (src === 'vials') renderVials();
@@ -7065,11 +7061,13 @@ async function runCheck(): Promise<void> {
   if (!a || !b) {
     result.innerHTML = '<div class="check-empty"><b>No smells to compare.</b> Download a corpus from Explore → Datasets or import a recording.</div>';
     stamp.textContent = 'no smells';
+    cwShowEmpty('No smells in the library yet. Download a corpus or import a recording, then come back.');
     return;
   }
   if (a.key === b.key) {
     result.innerHTML = '<div class="check-empty"><b>Pick two different smells.</b> A check compares a reference with a sample, not a smell with itself.</div>';
     stamp.textContent = 'same smell';
+    cwShowEmpty('Pick two different smells to compare.');
     return;
   }
 
@@ -7077,6 +7075,7 @@ async function runCheck(): Promise<void> {
   checkCurrent = null;
   stamp.textContent = 'reading replicates…';
   result.innerHTML = '<div class="check-empty">Reading saved replicates on both smells…</div>';
+  cwShowEmpty('Reading saved replicates on both smells…', true);
   drawCheckDifferenceMessage(refPrint, 'Reading…');
   drawCheckDifferenceMessage(samplePrint, 'Reading…');
   drawCheckDifferenceMessage(diffPrint, 'Reading replicates…');
@@ -7121,6 +7120,7 @@ async function runCheck(): Promise<void> {
     }
 
     checkCurrent = { a, b, fa, fb, pair, diffs, diffChannels, sameArray };
+    if (ra && rb && pair) cwSetPair(a, b, ra, rb, pair);
 
     if (!sameArray) {
       const aCh = ra?.channels.length ? ra.channels.join(' · ') : 'no usable series';
@@ -7132,12 +7132,14 @@ async function runCheck(): Promise<void> {
         ${escapeHtmlText(titleCase(b.substance))} uses ${escapeHtmlText(bCh)}.<br>
         A verdict needs the same channels in the same order. Re-record one smell on the other's array; the app will not blend arrays to manufacture a difference.
       </div>`;
+      cwShowEmpty('This view needs one array. Pick two smells recorded on the same channels in the same order.');
       return;
     }
 
     if (!pair) {
       stamp.textContent = 'needs replicates';
       result.innerHTML = `<div class="check-empty"><b>No usable replicates.</b> Both smells need at least one recording with a channel series on this array. ${escapeHtmlText(titleCase(a.substance))} has ${ra?.rows.length ?? 0}, ${escapeHtmlText(titleCase(b.substance))} has ${rb?.rows.length ?? 0}.</div>`;
+      cwShowEmpty('No usable replicates on a shared array yet — both smells need at least one recording with a channel series on the same array.');
       return;
     }
 
@@ -7159,6 +7161,7 @@ async function runCheck(): Promise<void> {
     console.error('Check failed:', err);
     stamp.textContent = 'check failed';
     result.innerHTML = '<div class="check-empty"><b>Could not read these replicates.</b> Try refreshing the library, then run the check again.</div>';
+    cwShowEmpty('Could not read these replicates. Try refreshing the library, then run the check again.');
   }
 }
 
@@ -7548,22 +7551,20 @@ let checkMatrixClasses: SmellCardData[] = [];
 /** A class-level view of the same replicate evidence. Pairwise checks answer
  *  “can the array tell these two apart?”; this answers “which classes are
  *  confusable before I train?”. It deliberately skips the permutation test
- *  (the pair bench below runs it) so a matrix of classes stays responsive. */
+ *  (the pair bench above runs it) so a matrix of classes stays responsive. */
 async function renderCheckMatrix(): Promise<void> {
-  const section = document.getElementById('checkMatrixSection');
   const host = document.getElementById('checkMatrix');
   const stamp = document.getElementById('checkMatrixStamp');
-  if (!section || !host || !stamp) return;
+  if (!host || !stamp) return;
   const candidates = smellCards
     .filter(c => c.records.filter(r => !!r.file_id).length >= 2)
     .slice(0, 8);
   checkMatrixClasses = candidates;
   if (candidates.length < 2) {
-    section.hidden = true;
-    host.innerHTML = '';
+    stamp.textContent = 'needs two classes';
+    host.innerHTML = '<div class="cw-empty" style="padding:6px 2px">A class matrix needs two or more smells with at least two recordings each.</div>';
     return;
   }
-  section.hidden = false;
   const token = ++checkMatrixToken;
   stamp.textContent = 'reading replicates…';
   host.innerHTML = '<div class="hint" style="padding:4px 2px">Reading class pairs…</div>';
@@ -7634,68 +7635,40 @@ document.getElementById('checkMatrixTrain')?.addEventListener('click', () => {
   renderTrain();
 });
 
-// ── Array Stage ──────────────────────────────────────────────────────────
-// The capability brief: name a contrast in your own words, see the real
-// leave-one-recording-out evidence from saved replicates, test what each
-// channel is worth by dropping it from the test, and get an executable next
-// move. No invented sensor responses, no closed catalog of subjects/markers.
+// ── Channel weight — inside Separability ─────────────────────────────────
+// Explains a Check pair: which channels carry the separation, what dropping
+// one does to the gate (recomputed live on the subset), and the next move.
+// Reuses Check's replicates and leave-one-out/permutation machinery so the
+// two views can never disagree.
 
-interface StageBrief {
-  id: string;
-  name: string;
-  a: string;
-  b: string;
-  markers: string;
-  excluded: string[];
-  verdict: SeparationVerdict | 'plan';
-  acc: number | null;
-  nEval: number;
-  pValue: number | null;
-  bestD: number | null;
-  nA: number;
-  nB: number;
-  channels: string[];
-  savedAt: number;
+interface CwPair {
+  key: string;
+  a: SmellCardData;
+  b: SmellCardData;
+  ra: SmellReplicates;
+  rb: SmellReplicates;
+  full: SmellPairSeparation;
 }
-const STAGE_BRIEF_KEY = 'osmograph.stage.briefs.v1';
-const STAGE_ARRAY_SAMPLE = 24;
 
-interface StageArray { sig: string; channels: string[]; count: number; }
-
-const stage = {
-  a: '',
-  b: '',
-  markers: '',
-  lastPairKey: '',
+const cw = {
+  pair: null as CwPair | null,
+  sub: null as SmellPairSeparation | null,
   excluded: new Set<string>(),
-  token: 0,
-  mode: 'idle' as 'idle' | 'loading' | 'evidence' | 'plan',
-  planReason: '' as '' | 'empty' | 'not-recorded' | 'different-array' | 'need-replicates',
-  pair: null as SmellPairSeparation | null,
-  pairSub: null as SmellPairSeparation | null,
-  cardA: null as SmellCardData | null,
-  cardB: null as SmellCardData | null,
-  repsA: null as SmellReplicates | null,
-  repsB: null as SmellReplicates | null,
-  arrays: [] as StageArray[],
-  arraysLoaded: false,
-  arraysGen: -1,
   anim: { acc: NaN, lower: NaN, a: [] as number[], b: [] as number[] },
-  animRaf: 0,
   ridgeValid: false,
-  deleteArm: '',
+  animRaf: 0,
+  tab: 'matrix' as 'matrix' | 'weight',
   wired: false,
-  debounce: 0,
 };
 
-function stagePct(v: number): string {
+function cwPct(v: number): string {
   return `${Math.round(v * 100)}%`;
 }
 
 /** The held-out accuracy the verdict is actually based on: the best of the
  *  combined, level, and shape views (the same maximum the permutation test
  *  uses inside each shuffle). */
-function stageAccOf(p: SmellPairSeparation): { acc: number; view: string } {
+function cwAccOf(p: SmellPairSeparation): { acc: number; view: string } {
   const views = [
     { label: 'together', acc: p.acc },
     { label: 'level', acc: p.accLevel },
@@ -7704,191 +7677,63 @@ function stageAccOf(p: SmellPairSeparation): { acc: number; view: string } {
   return views.length ? { acc: views[0].acc, view: views[0].label } : { acc: NaN, view: '' };
 }
 
-function stageCardFor(text: string): SmellCardData | null {
-  const q = text.trim().toLowerCase();
-  if (!q) return null;
-  return smellCards.find(c => c.key === q || c.substance.toLowerCase() === q) ?? null;
+function cwSetNote(text: string): void {
+  const note = document.getElementById('sepTabNote');
+  if (!note) return;
+  note.textContent = text;
+  note.title = text;
 }
 
-function stageSubjectMeta(text: string, card: SmellCardData | null, reps: SmellReplicates | null): { text: string; cls: string } {
-  const q = text.trim();
-  if (!q) return { text: 'anything — the library suggests, never restricts', cls: '' };
-  if (!card) {
-    return {
-      text: smellCards.length ? 'not in library — protocol below' : 'no library recordings yet — protocol below',
-      cls: '',
-    };
+function cwShowEmpty(message: string, keepPair = false): void {
+  if (!keepPair) {
+    cw.pair = null;
+    cw.sub = null;
+    cw.excluded.clear();
+    cwSetNote('');
   }
-  const usable = card.records.filter(r => !!r.file_id).length;
-  const tested = reps ? reps.rows.length : 0;
-  if (!usable) return { text: `${card.substance} · no usable recordings`, cls: 'warn' };
-  if (!tested) return { text: `${card.substance} · ${usable} recording${usable === 1 ? '' : 's'} · none usable on an array`, cls: 'warn' };
-  const ch = ` · ${reps!.channels.length} ch`;
-  const testedNote = tested < usable ? ` · ${tested} tested` : '';
-  return { text: `${card.substance} · ${usable} recording${usable === 1 ? '' : 's'}${testedNote}${ch}`, cls: 'ok' };
+  cancelAnimationFrame(cw.animRaf);
+  cw.anim = { acc: NaN, lower: NaN, a: [], b: [] };
+  cw.ridgeValid = false;
+  const empty = document.getElementById('cwEmpty');
+  const body = document.getElementById('cwBody');
+  if (empty) { empty.hidden = false; empty.textContent = message; }
+  if (body) body.hidden = true;
 }
 
-async function stageLibraryArrays(): Promise<StageArray[]> {
-  const seen = new Map<string, StageArray>();
-  const sample = sessions.filter(s => !!s.file_id).slice(0, STAGE_ARRAY_SAMPLE);
-  for (const r of sample) {
-    const series = await loadCompareSeries(r.file_id!);
-    if (!series || !series.channels.length) continue;
-    const sig = series.channels.join('\u0000');
-    const cur = seen.get(sig);
-    if (cur) cur.count++;
-    else seen.set(sig, { sig, channels: series.channels.slice(), count: 1 });
-  }
-  return [...seen.values()].sort((x, y) => y.count - x.count);
+function cwSetPair(a: SmellCardData, b: SmellCardData, ra: SmellReplicates, rb: SmellReplicates, pair: SmellPairSeparation): void {
+  const key = `${a.key}\u0000${b.key}`;
+  if (!cw.pair || cw.pair.key !== key) cw.excluded.clear();
+  cw.pair = { key, a, b, ra, rb, full: pair };
+  for (const ch of [...cw.excluded]) if (!ra.channels.includes(ch)) cw.excluded.delete(ch);
+  cwSetNote(`${titleCase(a.substance)} ↔ ${titleCase(b.substance)} · ${pair.nA} vs ${pair.nB} recordings`);
+  const empty = document.getElementById('cwEmpty');
+  const body = document.getElementById('cwBody');
+  if (empty) empty.hidden = true;
+  if (body) body.hidden = false;
+  cwComputeSubset();
+  cwPaint(false);
 }
 
-async function stageEnsureArrays(token: number): Promise<void> {
-  if (stage.arraysGen === smellCacheGen) { stage.arraysLoaded = true; return; }
-  const arrays = await stageLibraryArrays();
-  if (token !== stage.token) return;
-  stage.arrays = arrays;
-  stage.arraysGen = smellCacheGen;
-  stage.arraysLoaded = true;
-  if (stage.mode === 'plan') {
-    stagePaintPlan();
-    stagePaintFoot();
-  }
-}
-
-async function runStage(): Promise<void> {
-  const token = ++stage.token;
-  const aText = stage.a.trim();
-  const bText = stage.b.trim();
-  const cardA = stageCardFor(aText);
-  const cardB = stageCardFor(bText);
-  stage.cardA = cardA;
-  stage.cardB = cardB;
-  stage.repsA = null;
-  stage.repsB = null;
-  stage.pair = null;
-  stage.pairSub = null;
-  stage.planReason = '';
-
-  if (!aText || !bText) {
-    stage.mode = 'idle';
-    stagePaint();
-    return;
-  }
-  const identical = aText.toLowerCase() === bText.toLowerCase()
-    || (!!cardA && !!cardB && cardA.key === cardB.key);
-  if (identical) {
-    stage.mode = 'plan';
-    stage.planReason = 'empty';
-    stagePaint();
-    return;
-  }
-  if (!cardA || !cardB) {
-    stage.mode = 'plan';
-    stage.planReason = 'not-recorded';
-    stagePaint();
-    void stageEnsureArrays(token);
-    return;
-  }
-
-  stage.mode = 'loading';
-  stagePaint();
-
-  const [ra, rb] = await Promise.all([smellReplicates(cardA), smellReplicates(cardB)]);
-  if (token !== stage.token) return;
-  stage.repsA = ra;
-  stage.repsB = rb;
-
-  if (!ra || !rb) {
-    stage.mode = 'plan';
-    stage.planReason = 'need-replicates';
-    stagePaint();
-    void stageEnsureArrays(token);
-    return;
-  }
-  const sameArray = ra.channels.join('\u0000') === rb.channels.join('\u0000');
-  if (!sameArray) {
-    stage.mode = 'plan';
-    stage.planReason = 'different-array';
-    stagePaint();
-    void stageEnsureArrays(token);
-    return;
-  }
-  for (const ch of [...stage.excluded]) if (!ra.channels.includes(ch)) stage.excluded.delete(ch);
-  const full = makeSeparationPair(cardA, cardB, ra, rb);
-  if (!full) {
-    stage.mode = 'plan';
-    stage.planReason = 'need-replicates';
-    stagePaint();
-    void stageEnsureArrays(token);
-    return;
-  }
-  stage.pair = full;
-  stage.mode = 'evidence';
-  stageComputeSubset();
-  stagePaint();
-  void stageEnsureArrays(token);
-}
-
-function stageComputeSubset(): void {
-  const ra = stage.repsA;
-  const rb = stage.repsB;
-  const cardA = stage.cardA;
-  const cardB = stage.cardB;
-  if (!ra || !rb || !cardA || !cardB || !stage.pair) return;
-  const keep = ra.channels.map((_, i) => i).filter(i => !stage.excluded.has(ra.channels[i]));
-  if (keep.length === ra.channels.length) {
-    stage.pairSub = stage.pair;
+function cwComputeSubset(): void {
+  const p = cw.pair;
+  if (!p) return;
+  const keep = p.ra.channels.map((_, i) => i).filter(i => !cw.excluded.has(p.ra.channels[i]));
+  if (keep.length === p.ra.channels.length) {
+    cw.sub = p.full;
   } else if (!keep.length) {
-    stage.pairSub = null;
+    cw.sub = null;
   } else {
-    const sa = subsetReplicateSet(ra, keep, FP);
-    const sb = subsetReplicateSet(rb, keep, FP);
-    stage.pairSub = makeSeparationPair(cardA, cardB, sa, sb);
+    const sa = subsetReplicateSet(p.ra, keep, FP);
+    const sb = subsetReplicateSet(p.rb, keep, FP);
+    cw.sub = makeSeparationPair(p.a, p.b, sa, sb);
   }
 }
 
-function stageApplyExclusions(animate: boolean): void {
-  if (!stage.pair) return;
-  stageComputeSubset();
-  stagePaintEvidence(animate);
-  stagePaintMove();
-  stagePaintFoot();
-}
-// ── Painting ──────────────────────────────────────────────────────────────
-
-function stagePaintMeta(): void {
-  const aEl = document.getElementById('asMetaA');
-  const bEl = document.getElementById('asMetaB');
-  const ma = stageSubjectMeta(stage.a, stage.cardA, stage.repsA);
-  const mb = stageSubjectMeta(stage.b, stage.cardB, stage.repsB);
-  if (aEl) { aEl.textContent = ma.text; aEl.className = ma.cls; }
-  if (bEl) { bEl.textContent = mb.text; bEl.className = mb.cls; }
-}
-
-function stagePaint(): void {
-  stagePaintMeta();
-  const evidence = document.getElementById('asEvidence');
-  if (evidence) evidence.scrollTop = 0;
-  const ev = document.getElementById('asEv');
-  const plan = document.getElementById('asPlan');
-  if (stage.mode === 'evidence') {
-    if (ev) ev.hidden = false;
-    if (plan) plan.hidden = true;
-    stagePaintEvidence(false);
-  } else {
-    if (ev) ev.hidden = true;
-    if (plan) plan.hidden = false;
-    stagePaintPlan();
-  }
-  stagePaintMove();
-  stagePaintFoot();
-}
-
-function stageChannelRows(full: SmellPairSeparation, arrayChannels: string[]): string {
+function cwChannelRows(full: SmellPairSeparation, arrayChannels: string[]): string {
   const byName = new Map(full.channels.map(c => [c.channel, c]));
-  const rows = arrayChannels.map((name) => {
+  const row = (name: string): string => {
     const c = byName.get(name);
-    const off = stage.excluded.has(name);
+    const off = cw.excluded.has(name);
     const d = c && Number.isFinite(c.d) ? c.d : NaN;
     const silent = !!c && c.silentA && c.silentB;
     const cls = silent || !Number.isFinite(d) ? 'silent' : d >= 2 ? 'good' : d >= 1.2 ? 'mid' : 'poor';
@@ -7897,122 +7742,115 @@ function stageChannelRows(full: SmellPairSeparation, arrayChannels: string[]): s
     const title = c
       ? `${name} · ${c.feature || 'feature'} · ${Number.isFinite(d) ? `${d.toFixed(2)}σ` : 'n/a'}${silent ? ' · flat on both subjects' : ''} — click to ${off ? 'include' : 'exclude'} · shift-click to solo`
       : `${name} — click to ${off ? 'include' : 'exclude'} · shift-click to solo`;
-    return `<button type="button" class="as-ch${off ? ' off' : ''}${silent ? ' silent' : ''}" data-as-ch="${esc(name)}" aria-pressed="${!off}" title="${esc(title)}">
-      <span class="as-ch-name">${esc(name)}</span>
-      <span class="as-ch-track">${Number.isFinite(d) ? `<span class="as-ch-fill" style="width:${pos.toFixed(1)}%"></span>` : ''}<span class="as-ch-tick" style="left:40%"></span><span class="as-ch-dot ${cls}" style="left:${pos.toFixed(1)}%"></span></span>
-      <span class="as-ch-val">${esc(val)}</span>
+    return `<button type="button" class="cw-ch${off ? ' off' : ''}${silent ? ' silent' : ''}" data-cw-ch="${esc(name)}" aria-pressed="${!off}" title="${esc(title)}">
+      <span class="cw-ch-name">${esc(name)}</span>
+      <span class="cw-ch-track">${Number.isFinite(d) ? `<span class="cw-ch-fill" style="width:${pos.toFixed(1)}%"></span>` : ''}<span class="cw-ch-tick" style="left:40%"></span><span class="cw-ch-dot ${cls}" style="left:${pos.toFixed(1)}%"></span></span>
+      <span class="cw-ch-val">${esc(val)}</span>
     </button>`;
+  };
+  const scale = `<div class="cw-ch-scale" aria-hidden="true"><span></span><span><i>0σ</i><i>1.2σ gate</i><i>3σ+</i></span><span></span></div>`;
+  const half = Math.ceil(arrayChannels.length / 2);
+  const cols = arrayChannels.length > 4
+    ? [arrayChannels.slice(0, half), arrayChannels.slice(half)]
+    : [arrayChannels];
+  return cols.map((col, i) => {
+    const pad = cols.length > 1 && i === cols.length - 1
+      ? Array.from({ length: cols[0].length - col.length }, () => '<div class="cw-ch cw-ch-pad" aria-hidden="true"></div>').join('')
+      : '';
+    return `<div class="cw-ch-col">${col.map(row).join('')}${pad}${scale}</div>`;
   }).join('');
-  return rows + `<div class="as-ch-scale" aria-hidden="true"><span></span><span><i>0σ</i><i>1.2σ gate</i><i>3σ+</i></span><span></span></div>`;
 }
 
-function stagePaintEvidence(animate: boolean): void {
-  const full = stage.pair;
-  const repA = stage.repsA;
-  const repB = stage.repsB;
-  if (!full || !repA || !repB) return;
-  const pair = stage.pairSub;
-  const word = document.getElementById('asVerdict');
-  const sub = document.getElementById('asVerdictSub');
-  const decision = document.getElementById('asDecision');
-  const gates = document.getElementById('asGates');
-  const chanList = document.getElementById('asChannels');
-  const chanNote = document.getElementById('asChanNote');
-  const ridgeNote = document.getElementById('asRidgeNote');
+function cwPaint(animate: boolean): void {
+  const p = cw.pair;
+  if (!p) return;
+  const sub = cw.sub;
+  const full = p.full;
+  const word = document.getElementById('cwVerdict');
+  const subEl = document.getElementById('cwSub');
+  const gates = document.getElementById('cwGates');
+  const ridgeNote = document.getElementById('cwRidgeNote');
+  const chanBox = document.getElementById('cwChannels');
+  const chanNote = document.getElementById('cwChanNote');
+  if (chanBox) {
+    chanBox.classList.toggle('single', p.ra.channels.length <= 4);
+    chanBox.innerHTML = cwChannelRows(full, p.ra.channels);
+  }
+  const keptCount = p.ra.channels.filter(ch => !cw.excluded.has(ch)).length;
+  if (chanNote) chanNote.textContent = `${keptCount}/${p.ra.channels.length} included`;
 
-  if (!pair) {
-    cancelAnimationFrame(stage.animRaf);
-    stage.anim = { acc: NaN, lower: NaN, a: [], b: [] };
-    stage.ridgeValid = false;
-    if (word) { word.textContent = 'NO CHANNELS'; word.className = 'as-verdict-word insufficient'; }
-    if (sub) sub.textContent = 'every channel is dropped from the test';
+  if (!sub) {
+    cancelAnimationFrame(cw.animRaf);
+    cw.anim = { acc: NaN, lower: NaN, a: [], b: [] };
+    cw.ridgeValid = false;
+    if (word) { word.textContent = 'NO CHANNELS'; word.className = 'cw-verdict insufficient'; }
+    if (subEl) subEl.textContent = 'every channel is dropped from the test';
     if (gates) gates.innerHTML = '';
-    if (decision) decision.innerHTML = 'No channels are included. Click a channel below to put it back into the test.';
     if (ridgeNote) ridgeNote.textContent = '';
-    if (chanList) chanList.innerHTML = stageChannelRows(full, repA.channels);
-    if (chanNote) chanNote.textContent = `0/${repA.channels.length} included`;
-    stageDrawGauge();
-    stageDrawRidge();
+    cwPaintMove();
+    cwDrawGauge();
+    cwDrawRidge();
     return;
   }
 
-  const accInfo = stageAccOf(pair);
+  const accInfo = cwAccOf(sub);
   const acc = accInfo.acc;
-  const k = Number.isFinite(acc) ? Math.round(acc * pair.nEval) : NaN;
-  const lower = Number.isFinite(k) && pair.nEval > 0 ? wilsonLower95(k, pair.nEval) : NaN;
-  const best = pair.best;
+  const k = Number.isFinite(acc) ? Math.round(acc * sub.nEval) : NaN;
+  const lower = Number.isFinite(k) && sub.nEval > 0 ? wilsonLower95(k, sub.nEval) : NaN;
+  const best = sub.best;
   const bestD = best && Number.isFinite(best.d) ? best.d : NaN;
-  const pVal = Number.isFinite(pair.pValue) ? pair.pValue : NaN;
+  const pVal = Number.isFinite(sub.pValue) ? sub.pValue : NaN;
 
   if (word) {
-    word.textContent = SEP_VERDICT_LABEL[pair.verdict].toUpperCase();
-    word.className = `as-verdict-word ${pair.verdict}`;
+    word.textContent = SEP_VERDICT_LABEL[sub.verdict].toUpperCase();
+    word.className = `cw-verdict ${sub.verdict}`;
   }
   const viewNote = accInfo.view && accInfo.view !== 'together' ? ` · ${accInfo.view} view` : '';
-  const subsetNote = pair.channels.length < full.channels.length ? ` · ${pair.channels.length}/${full.channels.length} channels` : '';
-  if (sub) {
-    sub.textContent = Number.isFinite(acc)
-      ? `${k}/${pair.nEval} left-out correct${viewNote} · 95% lower ${stagePct(lower)}${Number.isFinite(pVal) ? ` · p ${pVal < 0.001 ? '< 0.001' : `= ${pVal.toFixed(3)}`}` : ''} · ${pair.nA} vs ${pair.nB} recordings${subsetNote}`
-      : `${pair.nA} vs ${pair.nB} recordings${subsetNote} — at least 2 per subject needed for a verdict`;
+  const subsetNote = sub.channels.length < full.channels.length ? ` · ${sub.channels.length}/${full.channels.length} channels` : '';
+  if (subEl) {
+    subEl.textContent = Number.isFinite(acc)
+      ? `${k}/${sub.nEval} left-out correct${viewNote} · 95% lower ${cwPct(lower)}${Number.isFinite(pVal) ? ` · p ${pVal < 0.001 ? '< 0.001' : `= ${pVal.toFixed(3)}`}` : ''}${subsetNote}`
+      : `${sub.nA} vs ${sub.nB} recordings${subsetNote} — at least 2 per subject needed`;
   }
 
   if (gates) {
     const item = (label: string, value: string, pass: boolean | null): string =>
-      `<span class="as-gate${pass === null ? '' : pass ? ' pass' : ' fail'}"><span class="as-gate-mark">${pass === null ? '·' : pass ? '✓' : '✗'}</span>${label} <b>${value}</b></span>`;
+      `<span class="cw-gate${pass === null ? '' : pass ? ' pass' : ' fail'}"><span class="cw-gate-mark">${pass === null ? '·' : pass ? '✓' : '✗'}</span>${label} <b>${value}</b></span>`;
     const tokens: string[] = [];
-    tokens.push(item('95% lower', `${Number.isFinite(lower) ? stagePct(lower) : '—'} / 55%`, Number.isFinite(lower) ? lower >= 0.55 : null));
+    tokens.push(item('95% lower', `${Number.isFinite(lower) ? cwPct(lower) : '—'} / 55%`, Number.isFinite(lower) ? lower >= 0.55 : null));
     tokens.push(item('margin', `${best && Number.isFinite(bestD) ? `${esc(best.channel)} ` : ''}${Number.isFinite(bestD) ? `${bestD.toFixed(1)}σ` : '—'} / 1.2σ`, Number.isFinite(bestD) ? bestD >= 1.2 : null));
     tokens.push(item('shuffle p', `${Number.isFinite(pVal) ? (pVal < 0.001 ? '<0.001' : pVal.toFixed(3)) : '—'} / 0.05`, Number.isFinite(pVal) ? pVal <= 0.05 : null));
-    if (pair.nEval) tokens.push(`<span class="as-gate"><b>${pair.nEval}</b> held-out</span>`);
+    if (sub.nEval) tokens.push(`<span class="cw-gate"><b>${sub.nEval}</b> held-out</span>`);
     gates.innerHTML = tokens.join('');
   }
 
-  if (decision) {
-    let html = '';
-    if (pair.verdict === 'separable') {
-      html = `<b>Yes, on this array.</b> ${k}/${pair.nEval} held-out recordings land with their own subject and the conservative bound clears the gate. Validate on a fresh session before trusting a new sample.`;
-    } else if (pair.verdict === 'fragile') {
-      const dNote = Number.isFinite(bestD) && bestD < 1.2 ? `, and the best channel margin is ${bestD.toFixed(1)}σ against 1.2σ` : '';
-      html = `<b>Not yet.</b> Some replicates separate, but the 95% lower bound is ${Number.isFinite(lower) ? stagePct(lower) : '—'} against a 55% gate${dNote}. Add comparable replicates before trusting a new session.`;
-    } else if (pair.verdict === 'confusable') {
-      html = `<b>No, not reliably.</b> On this array the two subjects overlap too much: best channel margin ${Number.isFinite(bestD) ? `${bestD.toFixed(1)}σ` : 'unknown'}, 95% lower bound ${Number.isFinite(lower) ? stagePct(lower) : '—'}.`;
-    } else {
-      html = `<b>Not enough evidence.</b> Add at least two recordings per subject on the same array — three or more is the real floor.`;
-    }
-    decision.innerHTML = html;
-  }
-
-  if (chanList) chanList.innerHTML = stageChannelRows(full, repA.channels);
-  const kept = repA.channels.filter(ch => !stage.excluded.has(ch));
-  if (chanNote) chanNote.textContent = `${kept.length}/${repA.channels.length} included · shift-click solos`;
-
-  const keepIdx = repA.channels.map((_, i) => i).filter(i => !stage.excluded.has(repA.channels[i]));
-  const proj = keepIdx.length ? projectReplicates(repA, repB, keepIdx, FP, FINGERPRINT_FEATURES) : null;
-  stage.ridgeValid = !!proj && proj.used.length > 0;
+  const keepIdx = p.ra.channels.map((_, i) => i).filter(i => !cw.excluded.has(p.ra.channels[i]));
+  const proj = keepIdx.length ? projectReplicates(p.ra, p.rb, keepIdx, FP, FINGERPRINT_FEATURES) : null;
+  cw.ridgeValid = !!proj && proj.used.length > 0;
   if (ridgeNote) {
-    ridgeNote.textContent = stage.ridgeValid && proj
+    ridgeNote.textContent = cw.ridgeValid && proj
       ? `descriptive axis · ${proj.used.slice(0, 3).join(' · ')}${proj.used.length > 3 ? ' …' : ''}`
       : 'each dot is one saved recording';
   }
+  cwPaintMove();
   const target = {
     acc: Number.isFinite(acc) ? acc : NaN,
     lower: Number.isFinite(lower) ? lower : NaN,
     a: proj ? proj.a : [],
     b: proj ? proj.b : [],
   };
-  if (animate) {
-    stageAnimateTo(target);
-  } else {
-    cancelAnimationFrame(stage.animRaf);
-    stage.anim = target;
-    stageDrawGauge();
-    stageDrawRidge();
+  if (animate) cwAnimateTo(target);
+  else {
+    cancelAnimationFrame(cw.animRaf);
+    cw.anim = target;
+    cwDrawGauge();
+    cwDrawRidge();
   }
 }
 
-function stageAnimateTo(target: { acc: number; lower: number; a: number[]; b: number[] }): void {
-  const from = { ...stage.anim };
-  cancelAnimationFrame(stage.animRaf);
+function cwAnimateTo(target: { acc: number; lower: number; a: number[]; b: number[] }): void {
+  const from = { ...cw.anim };
+  cancelAnimationFrame(cw.animRaf);
   const sameShape = from.a.length === target.a.length && from.b.length === target.b.length;
   const start = performance.now();
   const dur = 280;
@@ -8020,28 +7858,87 @@ function stageAnimateTo(target: { acc: number; lower: number; a: number[]; b: nu
     const t = Math.min(1, (now - start) / dur);
     const e = 1 - Math.pow(1 - t, 3);
     const lerp = (x: number, y: number) => (Number.isFinite(x) && Number.isFinite(y) ? x + (y - x) * e : y);
-    stage.anim = {
+    cw.anim = {
       acc: lerp(from.acc, target.acc),
       lower: lerp(from.lower, target.lower),
       a: sameShape ? target.a.map((v, i) => lerp(from.a[i], v)) : target.a,
       b: sameShape ? target.b.map((v, i) => lerp(from.b[i], v)) : target.b,
     };
-    stageDrawGauge();
-    stageDrawRidge();
-    if (t < 1) stage.animRaf = requestAnimationFrame(step);
+    cwDrawGauge();
+    cwDrawRidge();
+    if (t < 1) cw.animRaf = requestAnimationFrame(step);
     else {
-      stage.anim = { ...target };
-      stageDrawGauge();
-      stageDrawRidge();
+      cw.anim = { ...target };
+      cwDrawGauge();
+      cwDrawRidge();
     }
   };
-  stage.animRaf = requestAnimationFrame(step);
+  cw.animRaf = requestAnimationFrame(step);
 }
+
+function cwPaintMove(): void {
+  const p = cw.pair;
+  if (!p) return;
+  const lead = document.getElementById('cwLead');
+  const body = document.getElementById('cwBodyText');
+  const whyBlock = document.getElementById('cwWhyBlock');
+  const why = document.getElementById('cwWhy');
+  const actions = document.getElementById('cwActions');
+  const sub = cw.sub;
+  const removed = p.ra.channels.filter(ch => cw.excluded.has(ch));
+  if (actions) actions.hidden = removed.length === 0;
+  if (whyBlock) whyBlock.hidden = removed.length === 0;
+  if (!sub) {
+    if (lead) lead.textContent = 'No channels included.';
+    if (body) body.textContent = 'Every channel is dropped from the test. Click a channel row to put it back.';
+    if (why) why.textContent = '';
+    return;
+  }
+  const accInfo = cwAccOf(sub);
+  const acc = accInfo.acc;
+  const k = Number.isFinite(acc) ? Math.round(acc * sub.nEval) : NaN;
+  const lower = Number.isFinite(k) && sub.nEval > 0 ? wilsonLower95(k, sub.nEval) : NaN;
+  const best = sub.best;
+  const bestD = best && Number.isFinite(best.d) ? best.d : NaN;
+  const pVal = Number.isFinite(sub.pValue) ? sub.pValue : NaN;
+  const excludedNote = removed.length ? ` Testing without ${removed.join(', ')}.` : '';
+  let l = '';
+  let b = '';
+  if (sub.verdict === 'separable') {
+    l = removed.length ? 'The subset still clears the gate.' : 'Hold the line.';
+    b = `The gate is met${removed.length ? ' on this channel subset' : ''} (95% lower ${cwPct(lower)}). Validate on a fresh session on this array — baseline, exposure time, temperature and preparation held steady.${excludedNote}`;
+  } else if (sub.verdict === 'fragile') {
+    const need = Number.isFinite(acc) ? trialsToReachLower(acc, sub.nEval) : null;
+    if (!need) {
+      l = 'More replicates will not clear the gate.';
+      b = `At ${cwPct(acc)} left-out accuracy the 95% lower bound stays below 55% however many runs you add. The gap has to widen first — change the preparation or exposure, or add a channel that responds to what differs.${excludedNote}`;
+    } else if (need.extra === 0) {
+      l = 'The gate is failing on more than sample size.';
+      b = Number.isFinite(bestD) && bestD < 1.2
+        ? `The 95% lower bound already clears 55%, but the best channel (${best ? `${best.channel}, ` : ''}${Number.isFinite(bestD) ? `${bestD.toFixed(1)}σ` : 'n/a'}) is under the 1.2σ gate. Widen the margin or add a channel tuned to the difference.${excludedNote}`
+        : `The 95% lower bound already clears 55%, but the label-shuffle p-value is ${Number.isFinite(pVal) ? pVal.toFixed(3) : 'n/a'} against 0.05. More independent replicates after fixing the channel set — not more feature search — is what settles this.${excludedNote}`;
+    } else {
+      const per = Math.ceil(need.extra / 2);
+      l = `Add about ${need.extra} more held-out recording${need.extra === 1 ? '' : 's'}.`;
+      b = `At ${cwPct(acc)} left-out accuracy, ~${per} more session${per === 1 ? '' : 's'} per subject (alternating A/B) would lift the 95% lower bound to ${cwPct(need.lower)} — if the separation holds. Then re-run Separability.${excludedNote}`;
+    }
+  } else if (sub.verdict === 'confusable') {
+    l = 'More replicates will not fix this.';
+    b = `At ${cwPct(acc)} left-out accuracy${Number.isFinite(bestD) ? ` and a best channel margin of ${bestD.toFixed(1)}σ${best ? ` (${best.channel})` : ''}` : ''}, adding runs cannot lift the 95% lower bound past 55%. Widen the gap in the world — preparation, exposure, or a channel that responds to what differs.${excludedNote}`;
+  } else {
+    l = 'No verdict yet.';
+    b = `Each subject needs at least two usable recordings on the same array (${sub.nA} vs ${sub.nB} here).${excludedNote}`;
+  }
+  if (lead) lead.textContent = l;
+  if (body) body.textContent = b;
+  if (why) why.textContent = sub.lever;
+}
+
 // ── Canvas instruments ────────────────────────────────────────────────────
 
-const STAGE_MONO = '"Geist Mono", "JetBrains Mono", "SF Mono", ui-monospace, monospace';
+const CW_MONO = '"Geist Mono", "JetBrains Mono", "SF Mono", ui-monospace, monospace';
 
-function stagePrepareCanvas(canvas: HTMLCanvasElement, fallbackH: number): { ctx: CanvasRenderingContext2D; w: number; h: number } | null {
+function cwPrepareCanvas(canvas: HTMLCanvasElement, fallbackH: number): { ctx: CanvasRenderingContext2D; w: number; h: number } | null {
   const rect = canvas.getBoundingClientRect();
   const w = Math.max(220, Math.round(rect.width || 620));
   const h = Math.max(60, Math.round(rect.height || fallbackH));
@@ -8057,10 +7954,10 @@ function stagePrepareCanvas(canvas: HTMLCanvasElement, fallbackH: number): { ctx
   return { ctx, w, h };
 }
 
-function stageDrawGauge(): void {
-  const canvas = document.getElementById('asGauge') as HTMLCanvasElement | null;
+function cwDrawGauge(): void {
+  const canvas = document.getElementById('cwGauge') as HTMLCanvasElement | null;
   if (!canvas) return;
-  const fit = stagePrepareCanvas(canvas, 86);
+  const fit = cwPrepareCanvas(canvas, 82);
   if (!fit) return;
   const { ctx, w, h } = fit;
   const ink = cssToken('--text-0') || '#141412';
@@ -8082,7 +7979,7 @@ function stageDrawGauge(): void {
     [0.3, 0.55, 'FRAGILE 30–55%', yellow],
     [0.55, 1, 'SEPARABLE ≥55%', cyan],
   ];
-  ctx.font = `600 8px ${STAGE_MONO}`;
+  ctx.font = `600 8px ${CW_MONO}`;
   ctx.textBaseline = 'alphabetic';
   for (const [a, b, label, color] of zones) {
     const xa = X(a);
@@ -8122,9 +8019,9 @@ function stageDrawGauge(): void {
     ctx.stroke();
   }
 
-  const acc = stage.anim.acc;
-  const lower = stage.anim.lower;
-  const verdict = stage.pairSub?.verdict ?? 'insufficient';
+  const acc = cw.anim.acc;
+  const lower = cw.anim.lower;
+  const verdict = cw.sub?.verdict ?? 'insufficient';
   const vColor = verdict === 'separable' ? cyan : verdict === 'fragile' ? yellow : verdict === 'confusable' ? red : t3;
 
   if (Number.isFinite(lower)) {
@@ -8157,20 +8054,20 @@ function stageDrawGauge(): void {
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = ink;
-    ctx.font = `600 8px ${STAGE_MONO}`;
+    ctx.font = `600 8px ${CW_MONO}`;
     ctx.textAlign = xa > w - 52 ? 'right' : xa < 52 ? 'left' : 'center';
     ctx.fillText(`observed ${Math.round(acc * 100)}%`, xa, y - 27);
   }
 }
 
-function stageDrawRidge(): void {
-  const canvas = document.getElementById('asRidge') as HTMLCanvasElement | null;
+function cwDrawRidge(): void {
+  const canvas = document.getElementById('cwRidge') as HTMLCanvasElement | null;
   if (!canvas) return;
-  const fit = stagePrepareCanvas(canvas, 118);
+  const fit = cwPrepareCanvas(canvas, 112);
   if (!fit) return;
   const { ctx, w, h } = fit;
-  const a = stage.anim.a;
-  const b = stage.anim.b;
+  const a = cw.anim.a;
+  const b = cw.anim.b;
   const ink = cssToken('--text-0') || '#141412';
   const t3 = cssToken('--text-3') || '#a99e8b';
   const border = cssToken('--border') || '#ddd5c6';
@@ -8180,25 +8077,27 @@ function stageDrawRidge(): void {
 
   const centreMsg = (text: string): void => {
     ctx.fillStyle = t3;
-    ctx.font = `500 10px ${STAGE_MONO}`;
+    ctx.font = `500 10px ${CW_MONO}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, w / 2, h / 2);
+    const maxChars = Math.max(12, Math.floor((w - 24) / 6));
+    const label = text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text;
+    ctx.fillText(label, w / 2, h / 2);
   };
-  if (!stage.ridgeValid || !a.length || !b.length) {
-    centreMsg(stage.ridgeValid ? 'No recordings to project' : 'No usable feature on the included channels — nothing separates the rows');
+  if (!cw.ridgeValid || !a.length || !b.length) {
+    centreMsg(cw.ridgeValid ? 'No recordings to project' : 'No usable feature on the included channels — nothing separates the rows');
     return;
   }
 
   const left = 78;
   const right = 14;
-  const top = 14;
-  const bottom = 18;
+  const top = 12;
+  const bottom = 14;
   const plotW = Math.max(80, w - left - right);
   const midY = top + (h - top - bottom) / 2;
   const baseA = midY - 13;
   const baseB = midY + 13;
-  const amp = Math.max(18, baseA - top - 8);
+  const amp = Math.max(16, baseA - top - 8);
 
   const all = [...a, ...b];
   let lo = Math.min(...all);
@@ -8311,7 +8210,7 @@ function stageDrawRidge(): void {
       ctx.stroke();
     }
     ctx.fillStyle = color;
-    ctx.font = `600 9px ${STAGE_MONO}`;
+    ctx.font = `600 9px ${CW_MONO}`;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     const maxChars = Math.max(4, Math.floor((left - 10) / 5.4));
@@ -8319,590 +8218,91 @@ function stageDrawRidge(): void {
     ctx.fillText(label, left - 8, base);
   };
 
-  const nameA = stage.cardA ? titleCase(stage.cardA.substance) : 'A';
-  const nameB = stage.cardB ? titleCase(stage.cardB.substance) : 'B';
+  const nameA = cw.pair ? titleCase(cw.pair.a.substance) : 'A';
+  const nameB = cw.pair ? titleCase(cw.pair.b.substance) : 'B';
   drawClass(a, da, baseA, -1, ink, nameA);
   drawClass(b, db, baseB, 1, cyan, nameB);
 
   if (overlap.length >= 3) {
     const cx = (X(grid[overlap[0]]) + X(grid[overlap[overlap.length - 1]])) / 2;
     ctx.fillStyle = red;
-    ctx.font = `600 7.5px ${STAGE_MONO}`;
+    ctx.font = `600 7.5px ${CW_MONO}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('OVERLAP', cx, midY);
   } else if (a.length >= 2 && b.length >= 2) {
     ctx.fillStyle = t3;
-    ctx.font = `600 7.5px ${STAGE_MONO}`;
+    ctx.font = `600 7.5px ${CW_MONO}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('no overlap', (X(ma) + X(mb)) / 2, midY);
   }
 }
-// ── Marker coverage & plan mode ─────────────────────────────────────────
 
-function stageMarkerBlock(channels: string[], parsed: ReturnType<typeof matchMarkers>): string {
-  if (!parsed.matched.length && !parsed.unknown.length) {
-    return `<p>Nothing declared. An array responds to <b>volatile chemistry</b> — if the two subjects share the same volatile profile (the same substance at different strength, the same liquid in different bottles), no gas array separates them. Name the marker compounds above; unknown stays unknown.</p>`;
-  }
-  const parts: string[] = [];
-  for (const cov of coverage(channels, parsed.matched)) {
-    const m = cov.marker;
-    const status = cov.coveredBy.length
-      ? `<span class="as-principle-status have">covered by name · ${esc(cov.coveredBy.join(', '))}</span>`
-      : `<span class="as-principle-status gap">${channels.length ? 'no channel matches by name' : 'no array yet'}</span>`;
-    const opts = cov.coveredBy.length
-      ? `<div class="as-principle-opt">Verify on your own sample before relying on it. <span class="as-cost">name match only, unverified</span></div>`
-      : m.options.map(o => `<div class="as-principle-opt"><b>${esc(o.principle)}</b> · ${esc(o.example)} <span class="as-cost">${o.cost}</span><br>${esc(o.note)}</div>`).join('');
-    parts.push(`<div class="as-principle"><div class="as-principle-head"><span class="as-principle-name">${esc(m.label)}</span>${status}</div>${opts}</div>`);
-  }
-  if (parsed.unknown.length) {
-    parts.push(`<div class="as-unmapped"><b>Unmapped:</b> ${parsed.unknown.map(u => `“${esc(u)}”`).join(', ')} — no sensing principle inferred. Find which volatile carries this difference first.</div>`);
-  }
-  parts.push(`<div class="as-honest">Principles are curated guidance, not a measurement; ${channels.length ? 'coverage is a channel-name heuristic' : 'a listed sensor still has to respond to your sample'}.</div>`);
-  return parts.join('');
-}
+// ── Tabs & wiring ─────────────────────────────────────────────────────────
 
-function stagePaintPlan(): void {
-  const plan = document.getElementById('asPlan');
-  if (!plan) return;
-  const a = stage.a.trim();
-  const b = stage.b.trim();
-  if (stage.mode === 'idle') {
-    plan.innerHTML = `
-      <div class="as-plan-lead">NO CONTRAST YET</div>
-      <div class="as-plan-step" style="border-bottom:0">
-        <div class="as-plan-num">?</div>
-        <div class="as-plan-body">
-          <p>Name <b>two things that must be told apart</b> — a food, a gas, a batch, a condition. The library suggests what you have recorded; anything else starts a protocol.</p>
-          <p class="as-mono">If both subjects are already in your library, the real leave-one-recording-out evidence runs here immediately.</p>
-        </div>
-      </div>`;
-    return;
-  }
-  if (stage.mode === 'loading') {
-    plan.innerHTML = `
-      <div class="as-plan-lead">READING REPLICATES…</div>
-      <div class="as-plan-step" style="border-bottom:0">
-        <div class="as-plan-num">…</div>
-        <div class="as-plan-body"><p>Comparing saved recordings for <b>${esc(a)}</b> and <b>${esc(b)}</b> on a shared array.</p></div>
-      </div>`;
-    return;
-  }
-
-  const cardA = stage.cardA;
-  const cardB = stage.cardB;
-  const repA = stage.repsA;
-  const repB = stage.repsB;
-  const fx = minimalGateFixture();
-  const arrays = stage.arrays;
-  const planChannels = arrays[0]?.channels ?? [];
-  const markers = matchMarkers(stage.markers);
-
-  // 1 — what differs
-  const step1 = `<div class="as-plan-step"><div class="as-plan-num">1</div><div>
-    <div class="as-plan-t">What differs</div>
-    <div class="as-plan-body">${stageMarkerBlock(planChannels, markers)}</div>
-  </div></div>`;
-
-  // 2 — array
-  let arrayBody = '';
-  if (!stage.arraysLoaded) {
-    arrayBody = `<p class="as-mono">Reading arrays in your library…</p>`;
-  } else if (arrays.length) {
-    arrayBody = arrays.slice(0, 3).map((arr, i) => `<p><b>${esc(arr.channels.join(' · '))}</b> <span class="as-mono">— ${arr.channels.length} channels</span></p>`).join('');
-    arrayBody += `<p class="as-honest">Record both subjects on ONE of these arrays. Recordings from different arrays are never blended.</p>`;
-  } else {
-    arrayBody = `<p>No array has been recorded yet. <b>Import a public corpus</b> or connect a rig to see channel names here; the protocol below works with any array whose channels target the difference.</p>`;
-  }
-  const step2 = `<div class="as-plan-step"><div class="as-plan-num">2</div><div>
-    <div class="as-plan-t">Array</div>
-    <div class="as-plan-body">${arrayBody}</div>
-  </div></div>`;
-
-  // 3 — fixture
-  let fixtureLead = '';
-  const recCount = (c: SmellCardData): number => c.records.filter(r => !!r.file_id).length;
-  if (stage.planReason === 'different-array' && cardA && cardB && repA && repB) {
-    fixtureLead = `<p><b>${esc(cardA.substance)}</b> is recorded on <span class="as-mono">${esc(repA.channels.join(' · '))}</span>; <b>${esc(cardB.substance)}</b> on <span class="as-mono">${esc(repB.channels.join(' · '))}</span>. Arrays are never blended — re-record both on one array.</p>`;
-  } else if (stage.planReason === 'empty') {
-    fixtureLead = `<p>These name the same subject. Enter two different things to compare.</p>`;
-  } else if (cardA && !cardB) {
-    fixtureLead = `<p><b>${esc(cardA.substance)}</b> has ${recCount(cardA)} recording${recCount(cardA) === 1 ? '' : 's'} in the library; <b>${esc(b)}</b> has nothing recorded. Record <b>${esc(b)}</b> on the same array as ${esc(cardA.substance)}.</p>`;
-  } else if (!cardA && cardB) {
-    fixtureLead = `<p><b>${esc(cardB.substance)}</b> has ${recCount(cardB)} recording${recCount(cardB) === 1 ? '' : 's'} in the library; <b>${esc(a)}</b> has nothing recorded. Record <b>${esc(a)}</b> on the same array as ${esc(cardB.substance)}.</p>`;
-  } else if (cardA && cardB && stage.planReason === 'need-replicates') {
-    fixtureLead = `<p>No usable shared-array recordings yet: <b>${esc(cardA.substance)}</b> has ${recCount(cardA)}, <b>${esc(cardB.substance)}</b> has ${recCount(cardB)}.</p>`;
-  } else {
-    fixtureLead = `<p>Neither subject is recorded yet. The fixture below is what makes the question answerable.</p>`;
-  }
-  const seq = `<div class="as-seq">${Array.from({ length: fx.perClass * 2 }, (_, i) =>
-    `<span class="${i % 2 ? 'b' : 'a'}">${i % 2 ? 'B' : 'A'}</span>`).join('')}</div>`;
-  const fixtureBody = `${fixtureLead}
-    <p>Record at least <b>${fx.perClass} sessions per subject</b> (${fx.total} total) on one array, alternating so drift cannot masquerade as a class:</p>
-    ${seq}
-    <p>Baseline before each, same preparation, same exposure time and room. <b>${fx.perClass} per class is the floor:</b> ${fx.total}/${fx.total} held-out correct gives a 95% lower bound of ${stagePct(fx.lower)} (gate 55%) and a shuffle floor p = ${fx.permutationFloor.toFixed(3)} (gate 0.05). Two per class cannot pass — 4/4 is still only a ${stagePct(wilsonLower95(4, 4))} lower bound and p ≥ 0.143.</p>`;
-  const step3 = `<div class="as-plan-step"><div class="as-plan-num">3</div><div>
-    <div class="as-plan-t">Fixture</div>
-    <div class="as-plan-body">${fixtureBody}</div>
-  </div></div>`;
-
-  // 4 — gate
-  const gateBody = `<p><b>Pass = SEPARABLE</b> in Separability: 95% Wilson lower bound ≥ 55%, best channel margin ≥ 1.2σ, label-shuffle p ≤ 0.05 — computed leave-one-recording-out on saved replicates.</p>
-    <p>If it fails, the channel anatomy on the result shows whether to record more (margin present, uncertainty too wide) or change the array or preparation (no channel responds).</p>`;
-  const step4 = `<div class="as-plan-step"><div class="as-plan-num">4</div><div>
-    <div class="as-plan-t">Gate</div>
-    <div class="as-plan-body">${gateBody}</div>
-  </div></div>`;
-
-  const dataLink = !sessions.length
-    ? `<div class="as-plan-actions"><button class="as-link quiet" type="button" data-as-datasets>Get a public corpus →</button></div>`
-    : '';
-  plan.innerHTML = `<div class="as-plan-lead">NO EVIDENCE YET · PROTOCOL</div>${step1}${step2}${step3}${step4}${dataLink}`;
-}
-// ── Move column & footer ─────────────────────────────────────────────────
-
-function stagePaintMove(): void {
-  const move = document.getElementById('asMove');
-  if (!move) return;
-  const blocks: string[] = [];
-  const pair = stage.pairSub;
-  const full = stage.pair;
-
-  if (stage.mode === 'evidence' && full && pair) {
-    const accInfo = stageAccOf(pair);
-    const acc = accInfo.acc;
-    const k = Number.isFinite(acc) ? Math.round(acc * pair.nEval) : NaN;
-    const lower = Number.isFinite(k) && pair.nEval > 0 ? wilsonLower95(k, pair.nEval) : NaN;
-    const best = pair.best;
-    const bestD = best && Number.isFinite(best.d) ? best.d : NaN;
-    const pVal = Number.isFinite(pair.pValue) ? pair.pValue : NaN;
-    const removed = full.channels.map(c => c.channel).filter(ch => stage.excluded.has(ch));
-    const excludedNote = removed.length ? ` Testing without ${removed.join(', ')}.` : '';
-
-    // NOW — the single next action, derived from the actual numbers.
-    let lead = '';
-    let body = '';
-    if (pair.verdict === 'separable') {
-      lead = 'Hold the line.';
-      body = `The gate is met on saved replicates (95% lower ${stagePct(lower)}). Before trusting a new sample, validate on a fresh session on this array — baseline, exposure time, temperature and preparation held steady.${excludedNote}`;
-    } else if (pair.verdict === 'fragile') {
-      const need = Number.isFinite(acc) ? trialsToReachLower(acc, pair.nEval) : null;
-      if (!need) {
-        lead = 'More replicates will not clear the gate.';
-        body = `At ${stagePct(acc)} left-out accuracy the 95% lower bound stays below 55% however many runs you add. The gap has to widen first — change the preparation or exposure, or add a channel that responds to what differs.${excludedNote}`;
-      } else if (need.extra === 0) {
-        lead = 'The gate is failing on more than sample size.';
-        body = Number.isFinite(bestD) && bestD < 1.2
-          ? `The 95% lower bound already clears 55%, but the best channel (${best ? `${best.channel}, ` : ''}${Number.isFinite(bestD) ? `${bestD.toFixed(1)}σ` : 'n/a'}) is under the 1.2σ gate. Widen the margin or add a channel tuned to the difference.${excludedNote}`
-          : `The 95% lower bound already clears 55%, but the label-shuffle p-value is ${Number.isFinite(pVal) ? pVal.toFixed(3) : 'n/a'} against 0.05. More independent replicates after fixing the channel set — not more feature search — is what settles this.${excludedNote}`;
-      } else {
-        const per = Math.ceil(need.extra / 2);
-        lead = `Add about ${need.extra} more held-out recording${need.extra === 1 ? '' : 's'}.`;
-        body = `At ${stagePct(acc)} left-out accuracy, ~${per} more session${per === 1 ? '' : 's'} per subject (alternating A/B) would lift the 95% lower bound to ${stagePct(need.lower)} — if the separation holds. Then re-run Separability.${excludedNote}`;
-      }
-    } else if (pair.verdict === 'confusable') {
-      lead = 'More replicates will not fix this.';
-      body = `At ${stagePct(acc)} left-out accuracy${Number.isFinite(bestD) ? ` and a best channel margin of ${bestD.toFixed(1)}σ${best ? ` (${best.channel})` : ''}` : ''}, adding runs cannot lift the 95% lower bound past 55%. Widen the gap in the world — preparation, exposure, or a channel that responds to what differs.${excludedNote}`;
-    } else {
-      lead = 'No verdict yet.';
-      body = `Each subject needs at least two usable recordings on the same array (${pair.nA} vs ${pair.nB} here). ${minimalGateFixture().perClass} per class is the floor for the gate to be reachable.${excludedNote}`;
-    }
-    blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Now</div><div class="as-mv-lead">${esc(lead)}</div><div class="as-mv-body">${esc(body)}</div></div>`);
-
-    // WHY — the app's own explanation of what the numbers say.
-    blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Why</div><div class="as-mv-why">${esc(pair.lever)}</div></div>`);
-
-    // CHANNELS — what carries the decision and what is dead weight.
-    const active = pair.channels
-      .filter(c => Number.isFinite(c.d) && !(c.silentA && c.silentB))
-      .sort((x, y) => y.d - x.d);
-    const silent = full.channels.filter(c => c.silentA && c.silentB).map(c => c.channel);
-    const low = active.filter(c => c.d < 1.2 && !removed.includes(c.channel)).slice(0, 3);
-    let chHtml = '';
-    if (active.length) {
-      const top = active.slice(0, 2).map(c => `<b>${esc(c.channel)}</b> (${c.d.toFixed(1)}σ, ${esc(c.feature || 'settled')})`).join(' and ');
-      chHtml += `<div class="as-mv-body">Carried by ${top}.</div>`;
-      if (active.length > 2) chHtml += `<div class="as-mv-body">Then ${active.slice(2, 4).map(c => `${esc(c.channel)} ${c.d.toFixed(1)}σ`).join(', ')}.</div>`;
-    } else {
-      chHtml += `<div class="as-mv-body">No included channel separates this pair.</div>`;
-    }
-    if (silent.length) {
-      chHtml += `<div class="as-mv-body"><b>${esc(silent.join(', '))}</b> ${silent.length === 1 ? 'is' : 'are'} flat on both — dead weight for this decision.</div>`;
-    }
-    if (low.length) {
-      chHtml += `<div class="as-mv-body">Under the 1.2σ gate: ${low.map(c => `${esc(c.channel)} ${c.d.toFixed(1)}σ`).join(', ')}.</div>`;
-    }
-    if (removed.length) {
-      chHtml += `<div class="as-mv-actions"><button class="as-link quiet" type="button" data-as-reset>Reset channels</button></div>`;
-    }
-    blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Channels</div>${chHtml}</div>`);
-
-    // SENSING GAP — markers mapped against the channels actually in the test.
-    const keptChannels = full.channels.map(c => c.channel).filter(ch => !stage.excluded.has(ch));
-    const markers = matchMarkers(stage.markers);
-    const gapHtml = markers.matched.length || markers.unknown.length
-      ? stageMarkerBlock(keptChannels, markers)
-      : `<div class="as-mv-empty">Name what differs chemically in <b>WHAT DIFFERS?</b> above to check whether the included channels target it. No marker → no recommendation.</div>`;
-    blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Sensing gap</div>${gapHtml}</div>`);
-  } else if (stage.mode === 'evidence') {
-    blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Now</div><div class="as-mv-lead">No channels included.</div><div class="as-mv-body">Every channel is dropped from the test. Click one in the channel list to put it back.</div></div>`);
-  } else {
-    let lead = '';
-    let body = '';
-    if (stage.mode === 'loading') {
-      lead = 'Reading replicates…';
-      body = 'Comparing saved recordings on a shared array.';
-    } else if (stage.mode === 'idle') {
-      lead = 'Name a contrast.';
-      body = 'Two subjects — or one subject and a comparison. Measured evidence appears when recordings exist; an executable protocol appears when they do not.';
-    } else if (stage.planReason === 'different-array') {
-      lead = 'Record both on one array.';
-      body = 'They were recorded on different arrays, and arrays are never blended.';
-    } else if (stage.planReason === 'empty') {
-      lead = 'Those are the same subject.';
-      body = 'Type two different things to tell apart.';
-    } else {
-      lead = 'No recordings to judge yet.';
-      body = `Run the fixture in the plan — ${minimalGateFixture().perClass} sessions per subject on one array is what makes the question answerable.`;
-    }
-    blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Now</div><div class="as-mv-lead">${esc(lead)}</div><div class="as-mv-body">${esc(body)}</div></div>`);
-    if (stage.mode === 'plan' && !stage.markers.trim()) {
-      blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Sensing gap</div><div class="as-mv-empty">Name what differs chemically in <b>WHAT DIFFERS?</b> above. No marker → no recommendation.</div></div>`);
-    }
-  }
-
-  // ACTIONS
-  const actions: string[] = [];
-  if (stage.mode === 'evidence' && stage.cardA && stage.cardB && stage.cardA.key !== stage.cardB.key) {
-    actions.push(`<button class="as-link" type="button" data-as-sep>Open in Separability →</button>`);
-  }
-  const canSave = stage.mode === 'evidence'
-    || stage.planReason === 'not-recorded' || stage.planReason === 'different-array';
-  if (canSave) {
-    actions.push(`<button class="as-link quiet" type="button" data-as-save>Save brief</button>`);
-    actions.push(`<button class="as-link quiet" type="button" data-as-copy>Copy summary</button>`);
-  }
-  if (actions.length) {
-    blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Actions</div><div class="as-mv-actions" style="margin-top:0">${actions.join('')}</div></div>`);
-  }
-
-  // SAVED BRIEFS
-  const saved = loadStageBriefs();
-  const rows = saved.map(b => {
-    const arm = stage.deleteArm === b.id;
-    const verdictLabel = b.verdict === 'plan' ? 'plan' : SEP_VERDICT_LABEL[b.verdict];
-    return `<div class="as-brief-row">
-      <button type="button" class="as-brief-open" data-as-open="${esc(b.id)}" title="Reopen this brief"><span class="as-brief-name">${esc(b.name)}</span><span class="as-brief-v ${b.verdict === 'plan' ? '' : b.verdict}">${esc(verdictLabel)}</span></button>
-      <button type="button" class="as-brief-del" data-as-del="${esc(b.id)}" title="Delete this brief">${arm ? 'delete?' : '×'}</button>
-    </div>`;
-  }).join('');
-  blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Saved briefs${saved.length ? ` · ${saved.length}` : ''}</div>${saved.length ? rows : `<div class="as-mv-empty">None yet. A brief stores the contrast, markers, channel test and verdict snapshot on this machine.</div>`}</div>`);
-
-  move.innerHTML = blocks.join('');
-}
-
-function stagePaintFoot(): void {
-  const foot = document.getElementById('asFoot');
-  if (!foot) return;
-  const repA = stage.repsA;
-  const full = stage.pair;
-  const parts: string[] = [];
-  if (stage.mode === 'evidence' && repA && full) {
-    const dropped = repA.channels.filter(ch => stage.excluded.has(ch));
-    parts.push(`<span class="as-foot-array">ARRAY <b>${esc(repA.channels.join(' · '))}</b></span>`);
-    parts.push(`<span>TESTING <b>${repA.channels.length - dropped.length}/${repA.channels.length} channels</b>${dropped.length ? ` · ${esc(dropped.join(', '))} dropped` : ''}</span>`);
-    parts.push(`<span>METHOD <b>leave-one-out · shuffle p · Wilson 95% lower</b></span>`);
-    parts.push(`<span>TESTED <b>${full.nA} vs ${full.nB} recordings</b></span>`);
-  } else if (stage.arrays.length) {
-    parts.push(`<span class="as-foot-array">ARRAY IN LIBRARY <b>${esc(stage.arrays[0].channels.join(' · '))}</b></span>`);
-    parts.push(`<span>NO EVIDENCE YET <b>protocol mode</b></span>`);
-  } else {
-    parts.push(`<span>NO RECORDINGS <b>protocol mode</b></span>`);
-  }
-  parts.push(`<span>LOCAL <b>stays on this machine</b></span>`);
-  foot.innerHTML = parts.join('');
-}
-// ── Saved briefs, summary, wiring ────────────────────────────────────────
-
-function loadStageBriefs(): StageBrief[] {
-  try {
-    const raw = localStorage.getItem(STAGE_BRIEF_KEY);
-    if (!raw) return [];
-    const arr: unknown = JSON.parse(raw);
-    if (!Array.isArray(arr)) return [];
-    return arr.filter((b): b is StageBrief =>
-      !!b && typeof b === 'object' && typeof (b as StageBrief).a === 'string'
-      && typeof (b as StageBrief).b === 'string' && typeof (b as StageBrief).id === 'string');
-  } catch {
-    return [];
-  }
-}
-
-function persistStageBriefs(list: StageBrief[]): void {
-  try {
-    localStorage.setItem(STAGE_BRIEF_KEY, JSON.stringify(list.slice(0, 40)));
-  } catch {
-    showToast('Could not save the brief on this machine.');
-  }
-}
-
-function stageCurrentBrief(): StageBrief {
-  const a = stage.a.trim();
-  const b = stage.b.trim();
-  const pair = stage.mode === 'evidence' ? stage.pairSub : null;
-  const full = stage.pair;
-  const accInfo = pair ? stageAccOf(pair) : null;
-  const verdict: StageBrief['verdict'] = pair ? pair.verdict : 'plan';
-  return {
-    id: `sb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
-    name: `${a || 'A'} ↔ ${b || 'B'}`,
-    a, b,
-    markers: stage.markers.trim(),
-    excluded: [...stage.excluded],
-    verdict,
-    acc: accInfo && Number.isFinite(accInfo.acc) ? accInfo.acc : null,
-    nEval: pair?.nEval ?? 0,
-    pValue: pair && Number.isFinite(pair.pValue) ? pair.pValue : null,
-    bestD: pair?.best && Number.isFinite(pair.best.d) ? pair.best.d : null,
-    nA: pair?.nA ?? 0,
-    nB: pair?.nB ?? 0,
-    channels: full ? full.channels.map(c => c.channel) : (stage.repsA?.channels ?? []),
-    savedAt: Date.now(),
-  };
-}
-
-function stageSaveBrief(): void {
-  const brief = stageCurrentBrief();
-  if (!brief.a || !brief.b) {
-    showToast('Name two subjects before saving a brief.');
-    return;
-  }
-  const list = loadStageBriefs();
-  const idx = list.findIndex(x => x.name === brief.name && JSON.stringify(x.excluded) === JSON.stringify(brief.excluded));
-  if (idx >= 0) {
-    brief.id = list[idx].id;
-    list.splice(idx, 1, brief);
-  } else {
-    list.unshift(brief);
-  }
-  persistStageBriefs(list);
-  stage.deleteArm = '';
-  stagePaintMove();
-  showToast('Brief saved on this machine.');
-}
-
-function stageSummaryText(): string {
-  const b = stageCurrentBrief();
-  const pair = stage.mode === 'evidence' ? stage.pairSub : null;
-  const full = stage.pair;
-  const lines: string[] = [
-    `OSMOGRAPH ARRAY BRIEF — ${new Date(b.savedAt).toLocaleString()}`,
-    `Contrast: ${b.a} ↔ ${b.b}`,
-    `Differs: ${b.markers || 'unknown / not declared'}`,
-    '',
-  ];
-  if (pair) {
-    const accInfo = stageAccOf(pair);
-    const lower = Number.isFinite(accInfo.acc) ? wilsonLower95(Math.round(accInfo.acc * pair.nEval), pair.nEval) : NaN;
-    const subset = full && pair.channels.length < full.channels.length ? ` (${pair.channels.length}/${full.channels.length} channels)` : '';
-    lines.push(`Verdict: ${SEP_VERDICT_LABEL[pair.verdict].toUpperCase()}${subset}`);
-    if (Number.isFinite(accInfo.acc)) {
-      lines.push(`Held-out: ${Math.round(accInfo.acc * pair.nEval)}/${pair.nEval} correct${accInfo.view !== 'together' ? ` (${accInfo.view} view)` : ''} · 95% Wilson lower ${stagePct(lower)}${Number.isFinite(pair.pValue) ? ` · shuffle p ${pair.pValue.toFixed(3)}` : ''}`);
-    }
-    lines.push(`Recordings: ${pair.nA} vs ${pair.nB} on ${pair.channels.map(c => c.channel).join(' · ')}`);
-    if (pair.best && Number.isFinite(pair.best.d)) {
-      lines.push(`Best channel: ${pair.best.channel} ${pair.best.d.toFixed(1)}σ (${pair.best.feature})`);
-    }
-    lines.push('Gate: 95% lower ≥ 55% · best channel ≥ 1.2σ · shuffle p ≤ 0.05 (leave-one-recording-out)');
-  } else {
-    const fx = minimalGateFixture();
-    lines.push('Verdict: NO EVIDENCE YET — protocol mode');
-    lines.push(`Protocol: record ≥${fx.perClass} sessions per subject (${fx.total} total) on one array, alternating A/B; baseline each; same preparation, exposure and room.`);
-    lines.push('Gate: 95% lower ≥ 55% · best channel ≥ 1.2σ · shuffle p ≤ 0.05.');
-  }
-  const markers = matchMarkers(b.markers);
-  if (markers.matched.length) {
-    const channels = pair ? pair.channels.map(c => c.channel) : (stage.arrays[0]?.channels ?? []);
-    lines.push('');
-    for (const c of coverage(channels, markers.matched)) {
-      lines.push(`Marker ${c.marker.label}: ${c.coveredBy.length
-        ? `covered by name (${c.coveredBy.join(', ')}) — unverified`
-        : `no matching channel; consider ${c.marker.options.map(o => `${o.principle} (${o.example}, ${o.cost})`).join(' / ')}`}`);
-    }
-  }
-  if (markers.unknown.length) lines.push(`Unmapped: ${markers.unknown.join(', ')}`);
-  lines.push('', 'Sensing principles are curated guidance, not measurements. Library stays local.');
-  return lines.join('\n');
-}
-
-async function stageCopySummary(): Promise<void> {
-  const text = stageSummaryText();
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast('Brief summary copied.');
-  } catch {
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
-      showToast('Brief summary copied.');
-    } catch {
-      showToast('Could not copy on this system.');
-    }
-  }
-}
-
-function stageBind(): void {
-  if (stage.wired) return;
-  stage.wired = true;
-  const aEl = document.getElementById('asA') as HTMLInputElement | null;
-  const bEl = document.getElementById('asB') as HTMLInputElement | null;
-  const mEl = document.getElementById('asDiff') as HTMLInputElement | null;
-  const lib = document.getElementById('asLibraryList');
-  const markList = document.getElementById('asMarkerList');
-  if (lib) lib.innerHTML = smellCards.map(c => `<option value="${esc(c.substance)}"></option>`).join('');
-  if (markList) markList.innerHTML = MARKER_SUGGESTIONS.map(s => `<option value="${esc(s)}"></option>`).join('');
-
-  const pairKey = (): string => `${stage.a.trim()}\u0000${stage.b.trim()}`;
-  const syncFromInputs = (immediate: boolean): void => {
-    if (aEl) stage.a = aEl.value;
-    if (bEl) stage.b = bEl.value;
-    const pk = pairKey();
-    if (pk !== stage.lastPairKey) {
-      stage.excluded.clear();
-      stage.lastPairKey = pk;
-    }
-    window.clearTimeout(stage.debounce);
-    stage.debounce = window.setTimeout(() => { void runStage(); }, immediate ? 0 : 180);
-  };
-  aEl?.addEventListener('input', () => syncFromInputs(false));
-  bEl?.addEventListener('input', () => syncFromInputs(false));
-  aEl?.addEventListener('change', () => syncFromInputs(true));
-  bEl?.addEventListener('change', () => syncFromInputs(true));
-  aEl?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') syncFromInputs(true); });
-  bEl?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') syncFromInputs(true); });
-
-  document.getElementById('asSwap')?.addEventListener('click', () => {
-    [stage.a, stage.b] = [stage.b, stage.a];
-    if (aEl) aEl.value = stage.a;
-    if (bEl) bEl.value = stage.b;
-    stage.lastPairKey = pairKey();
-    window.clearTimeout(stage.debounce);
-    void runStage();
+function showSepTab(tab: 'matrix' | 'weight'): void {
+  cw.tab = tab;
+  document.querySelectorAll<HTMLElement>('.sep-tab[data-sep-tab]').forEach(btn => {
+    const on = btn.dataset.sepTab === tab;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
   });
+  const matrix = document.getElementById('checkMatrixSection');
+  const weight = document.getElementById('checkWeightPanel');
+  if (matrix) matrix.hidden = tab !== 'matrix';
+  if (weight) weight.hidden = tab !== 'weight';
+  if (tab === 'weight' && cw.pair) {
+    cwDrawGauge();
+    cwDrawRidge();
+  }
+}
 
-  mEl?.addEventListener('input', () => {
-    stage.markers = mEl.value;
-    if (stage.mode === 'plan') stagePaintPlan();
-    stagePaintMove();
-  });
-
-  const root = document.getElementById('src-target');
+function cwBind(): void {
+  if (cw.wired) return;
+  cw.wired = true;
+  showSepTab('matrix');
+  const root = document.getElementById('src-check');
   root?.addEventListener('click', (ev) => {
     const target = ev.target as HTMLElement | null;
     if (!target) return;
-    const chBtn = target.closest<HTMLElement>('[data-as-ch]');
-    if (chBtn) {
-      const name = chBtn.dataset.asCh || '';
-      const full = stage.pair;
-      if (!full) return;
-      const all = full.channels.map(c => c.channel);
+    const tabBtn = target.closest<HTMLElement>('[data-sep-tab]');
+    if (tabBtn) {
+      showSepTab(tabBtn.dataset.sepTab === 'weight' ? 'weight' : 'matrix');
+      return;
+    }
+    const chBtn = target.closest<HTMLElement>('[data-cw-ch]');
+    if (chBtn && cw.pair) {
+      const name = chBtn.dataset.cwCh || '';
+      const all = cw.pair.ra.channels;
       if (ev.shiftKey) {
-        const kept = all.filter(ch => !stage.excluded.has(ch));
-        if (kept.length === 1 && kept[0] === name) stage.excluded.clear();
-        else stage.excluded = new Set(all.filter(ch => ch !== name));
-      } else if (stage.excluded.has(name)) {
-        stage.excluded.delete(name);
+        const kept = all.filter(ch => !cw.excluded.has(ch));
+        if (kept.length === 1 && kept[0] === name) cw.excluded.clear();
+        else cw.excluded = new Set(all.filter(ch => ch !== name));
+      } else if (cw.excluded.has(name)) {
+        cw.excluded.delete(name);
       } else {
-        stage.excluded.add(name);
+        cw.excluded.add(name);
       }
-      stage.deleteArm = '';
-      stageApplyExclusions(true);
+      cwComputeSubset();
+      cwPaint(true);
       return;
     }
-    if (target.closest('[data-as-reset]')) {
-      stage.excluded.clear();
-      stageApplyExclusions(true);
-      return;
-    }
-    if (target.closest('[data-as-sep]')) {
-      if (stage.cardA && stage.cardB && stage.cardA.key !== stage.cardB.key) {
-        checkPrefill = { ref: stage.cardA.key, sample: stage.cardB.key };
-        showWorkspaceView('check');
-      }
-      return;
-    }
-    if (target.closest('[data-as-save]')) { stageSaveBrief(); return; }
-    if (target.closest('[data-as-copy]')) { void stageCopySummary(); return; }
-    if (target.closest('[data-as-datasets]')) { showWorkspaceView('datasets'); return; }
-    const open = target.closest<HTMLElement>('[data-as-open]');
-    if (open) {
-      const brief = loadStageBriefs().find(x => x.id === open.dataset.asOpen);
-      if (!brief) return;
-      stage.a = brief.a;
-      stage.b = brief.b;
-      stage.markers = brief.markers || '';
-      stage.excluded = new Set(Array.isArray(brief.excluded) ? brief.excluded : []);
-      stage.lastPairKey = pairKey();
-      if (aEl) aEl.value = stage.a;
-      if (bEl) bEl.value = stage.b;
-      if (mEl) mEl.value = stage.markers;
-      stage.deleteArm = '';
-      void runStage();
-      return;
-    }
-    const del = target.closest<HTMLElement>('[data-as-del]');
-    if (del) {
-      const id = del.dataset.asDel || '';
-      if (stage.deleteArm !== id) {
-        stage.deleteArm = id;
-        stagePaintMove();
-        return;
-      }
-      stage.deleteArm = '';
-      persistStageBriefs(loadStageBriefs().filter(x => x.id !== id));
-      stagePaintMove();
+    if (target.closest('[data-cw-reset]') && cw.pair) {
+      cw.excluded.clear();
+      cwComputeSubset();
+      cwPaint(true);
     }
   });
-
-  const evidence = document.getElementById('asEvidence');
-  if (evidence && 'ResizeObserver' in window) {
+  const panel = document.getElementById('checkWeightPanel');
+  if (panel && 'ResizeObserver' in window) {
     new ResizeObserver(() => {
-      if (stage.mode === 'evidence' && document.getElementById('src-target')?.classList.contains('active')) {
-        stageDrawGauge();
-        stageDrawRidge();
+      if (cw.tab === 'weight' && !panel.hidden && cw.pair) {
+        cwDrawGauge();
+        cwDrawRidge();
       }
-    }).observe(evidence);
+    }).observe(panel);
   }
-}
-
-function renderArrayStage(): void {
-  buildSmellCards();
-  stageBind();
-  if (!stage.a && !stage.b) {
-    const def = defaultCheckPair();
-    if (def) {
-      const ca = smellCards.find(c => c.key === def.ref);
-      const cb = smellCards.find(c => c.key === def.sample);
-      if (ca && cb) { stage.a = ca.substance; stage.b = cb.substance; }
-    }
-  }
-  const lib = document.getElementById('asLibraryList');
-  if (lib) lib.innerHTML = smellCards.map(c => `<option value="${esc(c.substance)}"></option>`).join('');
-  const aEl = document.getElementById('asA') as HTMLInputElement | null;
-  const bEl = document.getElementById('asB') as HTMLInputElement | null;
-  const mEl = document.getElementById('asDiff') as HTMLInputElement | null;
-  if (aEl && document.activeElement !== aEl) aEl.value = stage.a;
-  if (bEl && document.activeElement !== bEl) bEl.value = stage.b;
-  if (mEl && document.activeElement !== mEl) mEl.value = stage.markers;
-  stage.lastPairKey = `${stage.a.trim()}\u0000${stage.b.trim()}`;
-  void runStage();
 }
 
 async function renderCheckView(force = false): Promise<void> {
@@ -8921,6 +8321,7 @@ async function renderCheckView(force = false): Promise<void> {
     if (result) {
       result.innerHTML = '<div class="check-empty"><b>No smells in the library yet.</b> Download a corpus from Explore → Datasets or import a recording, then come back.</div>';
     }
+    cwShowEmpty('No smells in the library yet. Download a corpus or import a recording, then come back.');
     drawCheckDifferenceMessage(document.getElementById('checkDiffPrint') as HTMLCanvasElement | null, 'No smells');
     return;
   }
@@ -8929,6 +8330,7 @@ async function renderCheckView(force = false): Promise<void> {
     if (result) {
       result.innerHTML = '<div class="check-empty"><b>Separability needs two smells.</b> Record or import one more smell on the same array.</div>';
     }
+    cwShowEmpty('Separability needs two smells on the same array.');
     return;
   }
   if (!refSel || !sampleSel) return;
@@ -8951,6 +8353,7 @@ document.getElementById('checkSwap')?.addEventListener('click', () => {
 });
 document.getElementById('checkRef')?.addEventListener('change', () => { void runCheck(); });
 document.getElementById('checkSample')?.addEventListener('change', () => { void runCheck(); });
+cwBind();
 document.getElementById('checkResult')?.addEventListener('click', (ev) => {
   const target = (ev.target as HTMLElement).closest<HTMLElement>('[data-check-action]');
   if (!target) return;

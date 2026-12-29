@@ -1685,255 +1685,139 @@
     .check-result .sep-pair-head { margin-bottom: 1px; }
     .check-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 6px; }
 
-    /* ── Array Stage ────────────────────────────────────────
-       Capability brief: a contrast in the user's words, the real
-       leave-one-recording-out evidence from saved replicates, what each
-       channel is worth, and an executable next move. Hairlines, not cards. */
-    .src-view#src-target { padding: 0; }
-    .as-wrap { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
-    .as-contrast { flex: 0 0 auto; padding: 11px 20px 9px; border-bottom: 1px solid var(--border); }
-    .as-contrast-kicker {
-      font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .16em;
-      text-transform: uppercase; color: var(--text-3); margin-bottom: 3px;
+    /* ── Separability detail: Class matrix + Channel weight tabs ───────── */
+    .sep-detail {
+      border: 1px solid var(--border); background: var(--bg-1); min-width: 0;
     }
-    .as-contrast-line { display: flex; align-items: center; gap: 12px; }
-    .as-subject {
-      flex: 1 1 0; min-width: 0; background: transparent; border: 0;
-      border-bottom: 1.5px solid var(--border-strong);
-      font-family: var(--font); font-size: 21px; font-weight: 600; color: var(--text-0);
-      padding: 1px 2px 4px; letter-spacing: -.01em; user-select: text;
+    .sep-tabbar {
+      display: flex; align-items: stretch; gap: 2px; padding: 0 10px;
+      border-bottom: 1px solid var(--border); min-width: 0;
     }
-    .as-subject::placeholder { color: var(--text-3); font-weight: 400; font-size: 15px; }
-    .as-subject:focus { outline: none; border-bottom-color: var(--cyan); }
-    .as-swap {
-      flex: 0 0 auto; background: none; border: 0; padding: 2px 4px; cursor: pointer;
-      font-family: var(--font-mono); font-size: 17px; line-height: 1; color: var(--text-3);
+    .sep-tab {
+      appearance: none; background: none; border: 0; border-bottom: 2px solid transparent;
+      margin-bottom: -1px; padding: 8px 9px 7px; cursor: pointer;
+      font-family: var(--font-mono); font-size: 9px; font-weight: 600;
+      letter-spacing: .1em; text-transform: uppercase; color: var(--text-3);
     }
-    .as-swap:hover { color: var(--text-0); }
-    .as-subject-meta {
-      display: flex; gap: 12px; margin-top: 4px;
-      font-family: var(--font-mono); font-size: 9px; color: var(--text-3); letter-spacing: .02em;
+    .sep-tab:hover { color: var(--text-0); }
+    .sep-tab.active { color: var(--text-0); border-bottom-color: var(--green); }
+    .sep-tab:focus-visible { outline: 1px solid var(--cyan); outline-offset: -2px; }
+    .sep-tab-note {
+      margin-left: auto; align-self: center; min-width: 0; padding-left: 12px;
+      font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .02em;
+      color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
-    .as-subject-meta span { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .as-subject-meta span.ok { color: var(--cyan); }
-    .as-subject-meta span.warn { color: var(--yellow); }
-    .as-subject-meta .as-meta-gap { flex: 0 0 29px; }
-    .as-diff-line { display: flex; align-items: baseline; gap: 10px; margin-top: 7px; }
-    .as-diff-k {
-      font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .13em;
-      color: var(--text-3); white-space: nowrap;
-    }
-    .as-diff-line input {
-      flex: 1; min-width: 0; background: transparent; border: 0; border-bottom: 1px dashed var(--border);
-      font-family: var(--font-mono); font-size: 10.5px; color: var(--text-1); padding: 2px 0; user-select: text;
-    }
-    .as-diff-line input::placeholder { color: var(--text-3); }
-    .as-diff-line input:focus { outline: none; border-bottom-color: var(--text-0); }
+    .sep-detail-body { padding: 10px 11px 11px; min-width: 0; }
+    .sep-matrix-section { border: 0; background: transparent; padding: 0; }
 
-    .as-body {
-      flex: 1 1 auto; min-height: 0; display: grid;
-      grid-template-columns: minmax(0, 1.55fr) minmax(270px, .85fr);
+    .sep-weight { min-width: 0; }
+    .sep-weight [hidden] { display: none !important; }
+    .cw-empty { font-size: 11.5px; line-height: 1.5; color: var(--text-3); padding: 6px 2px; }
+    .cw-top { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(240px, .95fr); min-width: 0; }
+    .cw-main { min-width: 0; padding-right: 18px; }
+    .cw-side { min-width: 0; padding-left: 18px; border-left: 1px solid var(--border); }
+    .cw-verdict-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .cw-verdict {
+      font-family: var(--font-mono); font-size: 21px; font-weight: 700; letter-spacing: .01em;
+      line-height: 1; text-transform: uppercase; color: var(--text-3); transition: color .18s ease;
     }
-    .as-evidence { min-width: 0; min-height: 0; overflow-y: auto; padding: 9px 20px 12px; }
-    .as-move {
-      min-width: 0; min-height: 0; overflow-y: auto; padding: 9px 18px 14px;
-      border-left: 1px solid var(--border); background: var(--bg-1);
+    .cw-verdict.separable { color: var(--text-0); }
+    .cw-verdict.fragile { color: var(--yellow); }
+    .cw-verdict.confusable { color: var(--red); }
+    .cw-sub { font-family: var(--font-mono); font-size: 9px; color: var(--text-2); letter-spacing: .02em; }
+    .cw-gates {
+      display: flex; gap: 4px 16px; flex-wrap: wrap; align-items: baseline;
+      font-family: var(--font-mono); font-size: 8.5px; color: var(--text-3); margin-top: 7px;
     }
-
-    /* Evidence mode */
-    .as-ev { display: flex; flex-direction: column; }
-    .as-ev[hidden], .as-plan[hidden] { display: none !important; }
-    .as-verdict-line { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-    .as-verdict-word {
-      font-family: var(--font-mono); font-size: 29px; font-weight: 700; letter-spacing: .01em;
-      line-height: 1; text-transform: uppercase; color: var(--text-3);
-      transition: color .18s ease;
-    }
-    .as-verdict-word.separable { color: var(--text-0); }
-    .as-verdict-word.fragile { color: var(--yellow); }
-    .as-verdict-word.confusable { color: var(--red); }
-    .as-verdict-word.insufficient { color: var(--text-3); }
-    .as-verdict-sub { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-2); letter-spacing: .02em; }
-    .as-gauge { width: 100%; height: 86px; display: block; margin-top: 1px; }
-    .as-gates {
-      display: flex; gap: 6px 18px; flex-wrap: wrap; align-items: baseline;
-      font-family: var(--font-mono); font-size: 9px; color: var(--text-3);
-      padding-top: 6px; border-top: 1px solid var(--border);
-    }
-    .as-gate { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
-    .as-gate b { font-weight: 600; color: var(--text-1); }
-    .as-gate .as-gate-mark { font-size: 9px; color: var(--text-3); }
-    .as-gate.pass b { color: var(--text-0); }
-    .as-gate.pass .as-gate-mark { color: var(--cyan); }
-    .as-gate.fail .as-gate-mark { color: var(--red); }
-    .as-gate.fail b { color: var(--red); }
-    .as-decision { font-size: 11.5px; line-height: 1.42; color: var(--text-1); margin: 6px 0 0; }
-    .as-decision b { color: var(--text-0); font-weight: 650; }
-    .as-sec-head {
+    .cw-gate { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+    .cw-gate b { font-weight: 600; color: var(--text-1); }
+    .cw-gate-mark { color: var(--text-3); }
+    .cw-gate.pass b { color: var(--text-0); }
+    .cw-gate.pass .cw-gate-mark { color: var(--cyan); }
+    .cw-gate.fail b, .cw-gate.fail .cw-gate-mark { color: var(--red); }
+    .cw-gauge { width: 100%; height: 82px; display: block; margin-top: 1px; }
+    .cw-sec-head {
       display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
-      margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--border);
-      font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .14em;
+      margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border);
+      font-family: var(--font-mono); font-size: 8px; letter-spacing: .14em;
       text-transform: uppercase; color: var(--text-3);
     }
-    .as-sec-note {
-      letter-spacing: 0; text-transform: none; font-size: 9px; color: var(--text-3);
+    .cw-note {
+      letter-spacing: 0; text-transform: none; font-size: 8.5px; color: var(--text-3);
       text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    .as-ridge { width: 100%; height: 118px; display: block; margin-top: 2px; }
-
-    /* Channel anatomy rows */
-    .as-channels { display: flex; flex-direction: column; margin-top: 2px; }
-    .as-ch, .as-ch-scale {
-      display: grid; grid-template-columns: minmax(92px, 128px) minmax(0, 1fr) 86px;
-      align-items: center; gap: 12px; width: 100%;
-    }
-    .as-ch {
-      background: none; border: 0; border-bottom: 1px solid var(--border);
-      padding: 5px 2px; text-align: left; cursor: pointer;
-      font-family: var(--font-mono); color: var(--text-1);
-    }
-    .as-ch:hover { background: var(--bg-1); }
-    .as-ch:focus-visible { outline: 1px solid var(--cyan); outline-offset: -1px; }
-    .as-ch-name {
-      font-size: 10.5px; font-weight: 600; color: var(--text-0); letter-spacing: .02em;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-    .as-ch-track { position: relative; height: 14px; display: block; }
-    .as-ch-track::before {
-      content: ''; position: absolute; left: 0; right: 0; top: 6.5px; height: 1px; background: var(--border);
-    }
-    .as-ch-fill { position: absolute; left: 0; top: 6.5px; height: 1px; background: var(--text-2); }
-    .as-ch-tick { position: absolute; top: 3px; bottom: 3px; width: 1px; background: var(--border-strong); opacity: .35; }
-    .as-ch-dot {
-      position: absolute; top: 2.5px; width: 9px; height: 9px; margin-left: -4.5px;
-      border-radius: 50%; border: 1.5px solid var(--text-0); background: var(--bg-0); box-sizing: border-box;
-    }
-    .as-ch-dot.good { background: var(--text-0); border-color: var(--text-0); }
-    .as-ch-dot.mid { background: var(--yellow); border-color: var(--yellow); }
-    .as-ch-dot.poor { background: var(--red); border-color: var(--red); }
-    .as-ch-dot.silent { background: transparent; border-style: dotted; border-color: var(--text-3); }
-    .as-ch-val {
-      font-size: 9.5px; color: var(--text-2); text-align: right; white-space: nowrap;
-      overflow: hidden; text-overflow: ellipsis;
-    }
-    .as-ch.silent .as-ch-name { color: var(--text-3); font-weight: 500; }
-    .as-ch.off { opacity: .38; }
-    .as-ch.off .as-ch-name { text-decoration: line-through; }
-    .as-ch.off .as-ch-track::before { background: transparent; border-top: 1px dashed var(--border); }
-    .as-ch-scale {
-      padding: 3px 2px 0; font-family: var(--font-mono); font-size: 8px;
-      letter-spacing: .04em; color: var(--text-3);
-    }
-    .as-ch-scale span:nth-child(2) { display: flex; justify-content: space-between; }
-    .as-ch-scale span:nth-child(2) i { font-style: normal; }
-
-    /* Plan mode */
-    .as-plan { display: flex; flex-direction: column; }
-    .as-plan-lead {
-      font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .16em;
-      text-transform: uppercase; color: var(--text-3); margin-bottom: 2px;
-    }
-    .as-plan-step {
-      display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px;
-      padding: 9px 0; border-bottom: 1px solid var(--border);
-    }
-    .as-plan-step:last-of-type { border-bottom: 0; }
-    .as-plan-num {
-      font-family: var(--font-mono); font-size: 21px; font-weight: 700;
-      color: var(--border); line-height: 1; padding-top: 1px;
-    }
-    .as-plan-t {
-      font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .14em;
-      text-transform: uppercase; color: var(--text-3); margin-bottom: 3px;
-    }
-    .as-plan-body { font-size: 12px; line-height: 1.5; color: var(--text-1); }
-    .as-plan-body b { color: var(--text-0); font-weight: 650; }
-    .as-plan-body p { margin: 0 0 4px; }
-    .as-plan-body p:last-child { margin-bottom: 0; }
-    .as-plan-body .as-mono { font-family: var(--font-mono); font-size: 10px; color: var(--text-2); }
-    .as-seq { display: flex; gap: 4px; margin: 6px 0; flex-wrap: wrap; }
-    .as-seq span {
-      font-family: var(--font-mono); font-size: 9.5px; padding: 2px 7px;
-      border: 1px solid var(--border); color: var(--text-2); border-radius: 2px;
-    }
-    .as-seq span.a { border-color: var(--text-0); color: var(--text-0); font-weight: 600; }
-    .as-seq span.b { border-color: var(--cyan); color: var(--cyan); font-weight: 600; }
-    .as-plan-actions { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; padding-top: 10px; }
-
-    /* Coverage lines */
-    .as-principle { padding: 5px 0 4px; border-bottom: 1px dotted var(--border); }
-    .as-principle:last-child { border-bottom: 0; }
-    .as-principle-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-    .as-principle-name { font-family: var(--font-mono); font-size: 10px; font-weight: 600; color: var(--text-0); }
-    .as-principle-status { font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .08em; text-transform: uppercase; }
-    .as-principle-status.have { color: var(--cyan); }
-    .as-principle-status.gap { color: var(--red); }
-    .as-principle-opt { font-size: 10px; line-height: 1.45; color: var(--text-2); margin-top: 2px; }
-    .as-principle-opt b { color: var(--text-1); font-weight: 600; }
-    .as-principle-opt .as-cost { font-family: var(--font-mono); font-size: 9px; color: var(--text-3); }
-    .as-unmapped { font-size: 10px; line-height: 1.45; color: var(--text-3); padding-top: 4px; }
-    .as-unmapped b { color: var(--text-1); font-weight: 600; }
-    .as-honest { font-size: 9.5px; line-height: 1.4; color: var(--text-3); margin-top: 5px; }
-
-    /* Move column */
-    .as-mv-block { padding-bottom: 11px; margin-bottom: 11px; border-bottom: 1px solid var(--border); }
-    .as-mv-block:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
-    .as-mv-k {
+    .cw-ridge { width: 100%; height: 112px; display: block; margin-top: 2px; }
+    .cw-mv + .cw-mv { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border); }
+    .cw-k {
       font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .15em;
       text-transform: uppercase; color: var(--text-3); margin-bottom: 4px;
     }
-    .as-mv-lead { font-size: 13px; line-height: 1.38; color: var(--text-0); font-weight: 650; }
-    .as-mv-body { font-size: 11px; line-height: 1.5; color: var(--text-2); margin-top: 3px; }
-    .as-mv-body b { color: var(--text-0); }
-    .as-mv-why { font-size: 10.5px; line-height: 1.52; color: var(--text-2); }
-    .as-mv-actions { display: flex; gap: 4px 14px; flex-wrap: wrap; align-items: center; margin-top: 7px; }
-    .as-link {
-      background: none; border: 0; padding: 2px 0; cursor: pointer; font-family: var(--font-mono);
-      font-size: 9.5px; letter-spacing: .05em; color: var(--text-0);
-      border-bottom: 1px solid var(--border-strong); border-radius: 0;
+    .cw-lead { font-size: 12.5px; line-height: 1.38; color: var(--text-0); font-weight: 650; }
+    .cw-body-text { font-size: 10.5px; line-height: 1.5; color: var(--text-2); margin-top: 3px; }
+    .cw-why { font-size: 10px; line-height: 1.52; color: var(--text-2); }
+    .cw-actions { margin-top: 9px; }
+    .cw-actions[hidden] { display: none !important; }
+    .cw-link {
+      background: none; border: 0; border-bottom: 1px solid var(--border-strong); border-radius: 0;
+      padding: 2px 0; cursor: pointer; font-family: var(--font-mono); font-size: 9px;
+      letter-spacing: .05em; color: var(--text-2);
     }
-    .as-link:hover { color: var(--cyan); border-bottom-color: var(--cyan); }
-    .as-link:disabled { opacity: .35; cursor: default; }
-    .as-link.quiet { color: var(--text-2); border-bottom-color: var(--border); }
-    .as-brief-row {
-      display: flex; align-items: baseline; gap: 8px; padding: 5px 0;
-      border-bottom: 1px dotted var(--border); font-family: var(--font-mono); font-size: 9.5px;
+    .cw-link:hover { color: var(--cyan); border-bottom-color: var(--cyan); }
+    .cw-chans { margin-top: 9px; }
+    .cw-ch-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 26px; margin-top: 3px; }
+    .cw-ch-cols.single { grid-template-columns: minmax(0, 1fr); }
+    .cw-ch-col { min-width: 0; }
+    .cw-ch, .cw-ch-scale {
+      display: grid; grid-template-columns: minmax(80px, 112px) minmax(0, 1fr) 84px;
+      align-items: center; gap: 10px; width: 100%;
     }
-    .as-brief-row:last-child { border-bottom: 0; }
-    .as-brief-open {
-      background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: var(--text-0);
-      display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; text-align: left;
+    .cw-ch {
+      background: none; border: 0; border-bottom: 1px solid var(--border);
+      min-height: 24px; padding: 4px 2px; text-align: left; cursor: pointer;
+      font-family: var(--font-mono); color: var(--text-1);
     }
-    .as-brief-open:hover { color: var(--cyan); }
-    .as-brief-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .as-brief-v { letter-spacing: .04em; text-transform: uppercase; font-size: 8.5px; color: var(--text-3); white-space: nowrap; }
-    .as-brief-v.separable { color: var(--text-0); }
-    .as-brief-v.fragile { color: var(--yellow); }
-    .as-brief-v.confusable { color: var(--red); }
-    .as-brief-del {
-      background: none; border: 0; padding: 0; cursor: pointer; font: inherit;
-      font-size: 9px; color: var(--text-3);
+    .cw-ch:hover { background: rgba(0, 0, 0, .025); }
+    .cw-ch:focus-visible { outline: 1px solid var(--cyan); outline-offset: -1px; }
+    .cw-ch-pad { visibility: hidden; pointer-events: none; }
+    .cw-ch-name {
+      font-size: 10px; font-weight: 600; color: var(--text-0); letter-spacing: .02em;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    .as-brief-del:hover { color: var(--red); }
-    .as-mv-empty { font-size: 10px; color: var(--text-3); line-height: 1.45; }
-
-    /* Footer telemetry */
-    .as-foot {
-      flex: 0 0 auto; display: flex; gap: 6px 18px; flex-wrap: wrap; align-items: baseline;
-      padding: 5px 20px; border-top: 1px solid var(--border); background: var(--bg-1);
-      font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .04em; color: var(--text-3);
+    .cw-ch-track { position: relative; height: 14px; display: block; }
+    .cw-ch-track::before { content: ''; position: absolute; left: 0; right: 0; top: 6.5px; height: 1px; background: var(--border); }
+    .cw-ch-fill { position: absolute; left: 0; top: 6.5px; height: 1px; background: var(--text-2); }
+    .cw-ch-tick { position: absolute; top: 3px; bottom: 3px; width: 1px; background: var(--border-strong); opacity: .35; }
+    .cw-ch-dot {
+      position: absolute; top: 2.5px; width: 9px; height: 9px; margin-left: -4.5px;
+      border-radius: 50%; border: 1.5px solid var(--text-0); background: var(--bg-0); box-sizing: border-box;
     }
-    .as-foot b { color: var(--text-2); font-weight: 500; }
-    .as-foot .as-foot-array { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
+    .cw-ch-dot.good { background: var(--text-0); border-color: var(--text-0); }
+    .cw-ch-dot.mid { background: var(--yellow); border-color: var(--yellow); }
+    .cw-ch-dot.poor { background: var(--red); border-color: var(--red); }
+    .cw-ch-dot.silent { background: transparent; border-style: dotted; border-color: var(--text-3); }
+    .cw-ch-val {
+      font-size: 9px; color: var(--text-2); text-align: right; white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis;
+    }
+    .cw-ch.silent .cw-ch-name { color: var(--text-3); font-weight: 500; }
+    .cw-ch.off { opacity: .38; }
+    .cw-ch.off .cw-ch-name { text-decoration: line-through; }
+    .cw-ch.off .cw-ch-track::before { background: transparent; border-top: 1px dashed var(--border); }
+    .cw-ch-scale {
+      padding: 3px 2px 0; font-family: var(--font-mono); font-size: 7.5px;
+      letter-spacing: .04em; color: var(--text-3);
+    }
+    .cw-ch-scale span:nth-child(2) { display: flex; justify-content: space-between; }
+    .cw-ch-scale span:nth-child(2) i { font-style: normal; }
     @media (max-width: 900px) {
-      .as-body { grid-template-columns: 1fr; overflow-y: auto; }
-      .as-evidence, .as-move { overflow: visible; }
-      .as-move { border-left: 0; border-top: 1px solid var(--border); }
-      .as-subject { font-size: 18px; }
+      .cw-top { grid-template-columns: 1fr; }
+      .cw-main { padding-right: 0; }
+      .cw-side { border-left: 0; border-top: 1px solid var(--border); padding-left: 0; padding-top: 10px; margin-top: 10px; }
+      .cw-ch-cols { grid-template-columns: 1fr; }
+      .sep-tab-note { display: none; }
     }
     @media (max-width: 620px) {
-      .as-ch, .as-ch-scale { grid-template-columns: minmax(74px, 96px) minmax(0, 1fr) 64px; gap: 8px; }
+      .cw-ch, .cw-ch-scale { grid-template-columns: minmax(70px, 92px) minmax(0, 1fr) 66px; gap: 8px; }
     }
 
     .check-saved { border-top: 1px solid var(--border); padding-top: 10px; }
@@ -4390,7 +4274,6 @@
         <div class="workspace-subnav">
           <button class="src-subnav-btn active" data-src="compare">Compare</button>
           <button class="src-subnav-btn" data-src="check">Separability</button>
-          <button class="src-subnav-btn" data-src="plan">Array Stage</button>
           <button class="src-subnav-btn" data-src="train">Train</button>
         </div>
         <div class="workspace-body" id="analyseBody"></div>
@@ -4648,7 +4531,7 @@
                   <div class="check-head">
                     <div>
                       <h2>Separability</h2>
-                      <p class="hint">Which smells can this array tell apart? Read the class matrix first, then open any pair for the leave-one-recording-out evidence. This is the gate before Train — it uses saved replicates.</p>
+                      <p class="hint">Which smells can this array tell apart? Pick a pair for the leave-one-recording-out verdict first, then browse the class matrix or check which channels carry it. This is the gate before Train — it uses saved replicates.</p>
                     </div>
                     <div class="check-head-actions">
                       <span class="coord-tag" id="checkStamp">not run</span>
@@ -4656,23 +4539,6 @@
                       <button class="mini-btn primary" id="checkRun" type="button">Run pair</button>
                     </div>
                   </div>
-
-                  <section class="sep-matrix-section" id="checkMatrixSection" hidden>
-                    <div class="sep-matrix-head">
-                      <span>Class matrix <span class="coord-tag" id="checkMatrixStamp">—</span></span>
-                      <span class="sep-matrix-actions">
-                        <button class="mini-btn" id="checkMatrixTrain" type="button" title="Select every recording in these classes and open Train">Use in Train →</button>
-                      </span>
-                    </div>
-                    <div class="sep-matrix-scroll"><div id="checkMatrix" class="sep-matrix-grid"></div></div>
-                    <div class="sep-matrix-legend">
-                      <span><i class="dot separable"></i>separable</span>
-                      <span><i class="dot fragile"></i>fragile</span>
-                      <span><i class="dot confusable"></i>confusable</span>
-                      <span><i class="dot insufficient"></i>needs replicates</span>
-                      <span class="sep-matrix-hint">Click a cell to inspect that pair below.</span>
-                    </div>
-                  </section>
 
                   <div class="check-bench">
                     <div class="check-pair">
@@ -4708,6 +4574,71 @@
                     </div>
                   </div>
 
+                  <section class="sep-detail" aria-label="Separability detail">
+                    <div class="sep-tabbar" role="tablist" aria-label="Separability views">
+                      <button class="sep-tab active" type="button" role="tab" id="sepTabMatrix" data-sep-tab="matrix" aria-selected="true" aria-controls="checkMatrixSection">Class matrix</button>
+                      <button class="sep-tab" type="button" role="tab" id="sepTabWeight" data-sep-tab="weight" aria-selected="false" aria-controls="checkWeightPanel">Channel weight</button>
+                      <span class="sep-tab-note" id="sepTabNote"></span>
+                    </div>
+                    <div class="sep-detail-body">
+                      <section class="sep-matrix-section" id="checkMatrixSection" role="tabpanel" aria-labelledby="sepTabMatrix">
+                        <div class="sep-matrix-head">
+                          <span id="checkMatrixStamp">—</span>
+                          <span class="sep-matrix-actions">
+                            <button class="mini-btn" id="checkMatrixTrain" type="button" title="Select every recording in these classes and open Train">Use in Train →</button>
+                          </span>
+                        </div>
+                        <div class="sep-matrix-scroll"><div id="checkMatrix" class="sep-matrix-grid"></div></div>
+                        <div class="sep-matrix-legend">
+                          <span><i class="dot separable"></i>separable</span>
+                          <span><i class="dot fragile"></i>fragile</span>
+                          <span><i class="dot confusable"></i>confusable</span>
+                          <span><i class="dot insufficient"></i>needs replicates</span>
+                          <span class="sep-matrix-hint">Click a cell to inspect that pair above.</span>
+                        </div>
+                      </section>
+
+                      <section class="sep-weight" id="checkWeightPanel" role="tabpanel" aria-labelledby="sepTabWeight" hidden>
+                        <div class="cw-empty" id="cwEmpty">Pick two smells and run a pair. This view shows which channels carry the separation and what dropping each one does to the gate.</div>
+                        <div class="cw-body" id="cwBody" hidden>
+                          <div class="cw-top">
+                            <div class="cw-main">
+                              <div class="cw-verdict-line">
+                                <span class="cw-verdict" id="cwVerdict">—</span>
+                                <span class="cw-sub" id="cwSub"></span>
+                              </div>
+                              <div class="cw-gates" id="cwGates"></div>
+                              <canvas id="cwGauge" class="cw-gauge" aria-label="95% lower bound against the separability gate"></canvas>
+                              <div class="cw-sec-head"><span>Evidence ridge</span><span class="cw-note" id="cwRidgeNote"></span></div>
+                              <canvas id="cwRidge" class="cw-ridge" aria-label="Each saved recording projected on the separating axis"></canvas>
+                            </div>
+                            <aside class="cw-side">
+                              <div class="cw-mv">
+                                <div class="cw-k">Next move</div>
+                                <div class="cw-lead" id="cwLead"></div>
+                                <div class="cw-body-text" id="cwBodyText"></div>
+                              </div>
+                              <div class="cw-mv" id="cwWhyBlock" hidden>
+                                <div class="cw-k">Why</div>
+                                <div class="cw-why" id="cwWhy"></div>
+                              </div>
+                              <div class="cw-actions" id="cwActions" hidden>
+                                <button class="cw-link" type="button" id="cwReset" data-cw-reset>Reset channel test</button>
+                              </div>
+                            </aside>
+                          </div>
+                          <div class="cw-chans">
+                            <div class="cw-sec-head">
+                              <span>Channels · click to drop from the test · shift-click to solo</span>
+                              <span class="cw-note" id="cwChanNote"></span>
+                            </div>
+                            <div class="cw-ch-cols" id="cwChannels"></div>
+                          </div>
+                        </div>
+                      </section>
+                    </div>
+                  </section>
+
                   <section class="check-saved">
                     <div class="check-saved-head">
                       <span>Saved checks</span>
@@ -4718,49 +4649,6 @@
                   </section>
                 </div>
               </div>
-            </div>
-          <!-- Array Stage — the capability brief: contrast, evidence, next move. -->
-          <div class="src-view" id="src-target">
-            <div class="as-wrap">
-              <header class="as-contrast">
-                <div class="as-contrast-kicker">CONTRAST · what must be told apart?</div>
-                <div class="as-contrast-line">
-                  <input class="as-subject" id="asA" type="text" list="asLibraryList" spellcheck="false" autocomplete="off" placeholder="any sample, smell, or condition" aria-label="First subject" />
-                  <button class="as-swap" id="asSwap" type="button" title="Swap subjects" aria-label="Swap subjects">⇄</button>
-                  <input class="as-subject" id="asB" type="text" list="asLibraryList" spellcheck="false" autocomplete="off" placeholder="what it must be told from" aria-label="Second subject" />
-                </div>
-                <div class="as-subject-meta">
-                  <span id="asMetaA"></span>
-                  <span class="as-meta-gap"></span>
-                  <span id="asMetaB"></span>
-                </div>
-                <div class="as-diff-line">
-                  <label class="as-diff-k" for="asDiff">WHAT DIFFERS?</label>
-                  <input id="asDiff" type="text" list="asMarkerList" spellcheck="false" autocomplete="off" placeholder="name the marker compound(s) — unknown stays unknown" />
-                </div>
-                <datalist id="asLibraryList"></datalist>
-                <datalist id="asMarkerList"></datalist>
-              </header>
-              <div class="as-body">
-                <section class="as-evidence" id="asEvidence">
-                  <div class="as-ev" id="asEv" hidden>
-                    <div class="as-verdict-line">
-                      <span class="as-verdict-word" id="asVerdict">—</span>
-                      <span class="as-verdict-sub" id="asVerdictSub"></span>
-                    </div>
-                    <canvas id="asGauge" class="as-gauge"></canvas>
-                    <div class="as-gates" id="asGates"></div>
-                    <p class="as-decision" id="asDecision"></p>
-                    <div class="as-sec-head"><span>THE RECORDINGS ON THE DECIDING AXIS</span><span class="as-sec-note" id="asRidgeNote"></span></div>
-                    <canvas id="asRidge" class="as-ridge"></canvas>
-                    <div class="as-sec-head"><span>CHANNELS · click a channel to drop it from the test</span><span class="as-sec-note" id="asChanNote"></span></div>
-                    <div class="as-channels" id="asChannels"></div>
-                  </div>
-                  <div class="as-plan" id="asPlan" hidden></div>
-                </section>
-                <aside class="as-move" id="asMove"></aside>
-              </div>
-              <footer class="as-foot" id="asFoot"></footer>
             </div>
           </div>
 

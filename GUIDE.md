@@ -63,7 +63,7 @@ The app is organised by job: Home, Explore, Analyse, Vials, and Fleet, with Sett
 
 Tutorial A — read a fingerprint. Download SmellNet in Explore → Datasets. Open Explore → Gallery, pick Banana, and read the per-channel curves, the replicate spread, the channel count, and rig health. Then tick Banana and Apple, press Compare, and read the same-array guard, the per-channel overlay, and the verdict. You have just inspected a real, labelled comparison.
 
-Tutorial B — save a Separability result. In Analyse → Separability, read the class matrix, then choose a reference and a sample from the same array. Run the pair. Read the lower bound and the p-value, not just the badge. Save the result. Then open Vials → Decisions to keep it as a local decision record. A domain Vial is a separate, programmable app with its own profile and evidence.
+Tutorial B — save a Separability result. In Analyse → Separability, choose a reference and a sample from the same array and run the pair. Read the verdict, lower bound and p-value, not just the badge. Open the Class matrix tab to see which classes this array can tell apart, or Channel weight to see which channels carry the selected pair and what happens when you drop one from the test. Save the result. Then open Vials → Decisions to keep it as a local decision record. A domain Vial is a separate, programmable app with its own profile and evidence.
 
 Tutorial C — install a Domain Vial. Open Vials → Aromatory, install Fermentation Lab, and read its scope and stop rules before the log. Add one reading with a pH, temperature, and visual note. The point is the record, not the sensor trace. Then open Plant Respiration and read its “no ethylene channel” limit.
 
