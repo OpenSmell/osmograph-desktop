@@ -5333,6 +5333,8 @@
               <div class="calib-row" style="grid-template-columns:1fr 1fr">
                 <div style="padding:4px 0"><label>ADC bits</label>
                   <input type="number" id="hwAdcBits" value="12" min="8" max="24" style="width:80px" /></div>
+                <div style="padding:4px 0"><label>Clipping rail (counts)</label>
+                  <input type="number" id="hwAdcMax" placeholder="auto" min="0" style="width:100px" title="Readings at or above this raw ADC count are treated as clipped/saturated. Empty = 2^adcBits − 1, the ADC rail." /></div>
                 <div style="padding:4px 0"><label>Load resistor R<sub>L</sub> (Ω)</label>
                   <input type="number" id="hwRload" value="1000" min="1" step="any" style="width:90px" /></div>
                 <div style="padding:4px 0"><label>V<sub>cc</sub> supply (V)</label>

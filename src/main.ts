@@ -12794,7 +12794,7 @@ function applyBuzzerToDom() {
 // aborts init and strands the boot loader. ===
 const HW_KEY = 'osmograph.hardware';
 let hardwareProfile: HardwareProfile = {
-  preset: 'custom', name: '', adcBits: 12, rloadOhm: 1000, vcc: 5.0, sensorOnLowSide: true, i2cDevices: [],
+  preset: 'custom', name: '', adcBits: 12, adcMax: undefined, rloadOhm: 1000, vcc: 5.0, sensorOnLowSide: true, i2cDevices: [],
 };
 
 // OLED
@@ -16778,6 +16778,7 @@ type HardwareProfile = {
   preset: string;
   name: string;
   adcBits: number;
+  adcMax?: number;
   rloadOhm: number;
   vcc: number;
   sensorOnLowSide: boolean;
@@ -16795,7 +16796,7 @@ type HardwareProfile = {
 
 // Built-in profile templates (channel sensor lists mirror the desktop presets).
 const HW_PRESET_TEMPLATES: Record<string, Partial<HardwareProfile>> = {
-  custom: { name: 'My Rig', adcBits: 12, rloadOhm: 1000, vcc: 5.0, sensorOnLowSide: true, i2cDevices: [] },
+  custom: { name: 'My Rig', adcBits: 12, adcMax: undefined, rloadOhm: 1000, vcc: 5.0, sensorOnLowSide: true, i2cDevices: [] },
   smellmonitor: { name: 'Example: SmellMonitor', adcBits: 12, rloadOhm: 1000, vcc: 5.0, sensorOnLowSide: true, i2cDevices: [] },
   reference: { name: 'Example: 6-sensor lab rig', adcBits: 12, rloadOhm: 1000, vcc: 5.0, sensorOnLowSide: true, i2cDevices: [] },
 };
@@ -16822,6 +16823,8 @@ function renderHardwareProfile() {
   if (presetEl) presetEl.value = hardwareProfile.preset;
   if (nameEl) nameEl.value = hardwareProfile.name;
   if (adcEl) adcEl.value = String(hardwareProfile.adcBits);
+  const adcMaxEl = document.getElementById('hwAdcMax') as HTMLInputElement | null;
+  if (adcMaxEl) adcMaxEl.value = String(hardwareProfile.adcMax ?? '');
   if (rlEl) rlEl.value = String(hardwareProfile.rloadOhm);
   if (vccEl) vccEl.value = String(hardwareProfile.vcc);
   if (lowEl) lowEl.value = String(hardwareProfile.sensorOnLowSide);
@@ -16846,6 +16849,13 @@ function wireHardwareProfile() {
 
   const adcEl = document.getElementById('hwAdcBits') as HTMLInputElement | null;
   adcEl?.addEventListener('input', () => { hardwareProfile.adcBits = Math.max(8, Math.min(24, Number(adcEl.value) || 12)); persistHardwareProfile(); });
+  const adcMaxEl = document.getElementById('hwAdcMax') as HTMLInputElement | null;
+  adcMaxEl?.addEventListener('input', () => {
+    const v = adcMaxEl.value.trim();
+    hardwareProfile.adcMax = v ? Number(v) : undefined;
+    if (!Number.isFinite(hardwareProfile.adcMax)) hardwareProfile.adcMax = undefined;
+    persistHardwareProfile();
+  });
   const rlEl = document.getElementById('hwRload') as HTMLInputElement | null;
   rlEl?.addEventListener('input', () => { hardwareProfile.rloadOhm = Number(rlEl.value) || 1000; persistHardwareProfile(); });
   const vccEl = document.getElementById('hwVcc') as HTMLInputElement | null;
@@ -16983,7 +16993,7 @@ function exportHardwareProfile() {
         is_voltage_divider: true,
         adc_bits: hardwareProfile.adcBits,
         adc_reference_voltage: 3.3,
-        adc_max_count: Math.pow(2, hardwareProfile.adcBits) - 1,
+        adc_max_count: hardwareProfile.adcMax ?? Math.pow(2, hardwareProfile.adcBits) - 1,
         // ADC pin row is the firmware's fixed assignment (mirrors
         // `sensor_pins_for` in the desktop) so the profile travels truthfully.
         adc_pins: chCount > 0 ? presetPins(chCount) : [],
