@@ -1686,74 +1686,254 @@
     .check-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 6px; }
 
     /* ── Array Stage ────────────────────────────────────────
-       A spatial contrast bench: free-form subjects, draggable
-       response vectors, separation drawn as geometry. No pickers. */
+       Capability brief: a contrast in the user's words, the real
+       leave-one-recording-out evidence from saved replicates, what each
+       channel is worth, and an executable next move. Hairlines, not cards. */
     .src-view#src-target { padding: 0; }
-    .cs-command {
-      display: flex; align-items: center; gap: 10px; flex: 0 0 auto;
-      padding: 8px 16px; border-bottom: 1px solid var(--border);
-      font-family: var(--font-mono); flex-wrap: wrap;
+    .as-wrap { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+    .as-contrast { flex: 0 0 auto; padding: 11px 20px 9px; border-bottom: 1px solid var(--border); }
+    .as-contrast-kicker {
+      font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .16em;
+      text-transform: uppercase; color: var(--text-3); margin-bottom: 3px;
     }
-    .cs-mark { font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
-    .cs-subject {
-      background: transparent; border: 0; border-bottom: 1px solid var(--border-strong);
-      color: var(--text-0); font-family: var(--font); font-size: 14px; font-weight: 600;
-      padding: 2px 2px 3px; min-width: 130px; flex: 1 1 160px; max-width: 340px;
-      user-select: text;
+    .as-contrast-line { display: flex; align-items: center; gap: 12px; }
+    .as-subject {
+      flex: 1 1 0; min-width: 0; background: transparent; border: 0;
+      border-bottom: 1.5px solid var(--border-strong);
+      font-family: var(--font); font-size: 21px; font-weight: 600; color: var(--text-0);
+      padding: 1px 2px 4px; letter-spacing: -.01em; user-select: text;
     }
-    .cs-subject:focus { outline: none; border-bottom-color: var(--cyan); }
-    .cs-subject::placeholder { color: var(--text-3); font-weight: 400; }
-    .cs-bridge { font-size: 17px; color: var(--text-0); line-height: 1; }
-    .cs-cmd-actions { margin-left: auto; display: flex; gap: 14px; align-items: center; }
-    .cs-link {
-      background: none; border: 0; padding: 2px 0; cursor: pointer;
-      font-family: var(--font-mono); font-size: 9px; letter-spacing: .08em;
-      text-transform: uppercase; color: var(--text-2); border-bottom: 1px solid transparent;
+    .as-subject::placeholder { color: var(--text-3); font-weight: 400; font-size: 15px; }
+    .as-subject:focus { outline: none; border-bottom-color: var(--cyan); }
+    .as-swap {
+      flex: 0 0 auto; background: none; border: 0; padding: 2px 4px; cursor: pointer;
+      font-family: var(--font-mono); font-size: 17px; line-height: 1; color: var(--text-3);
     }
-    .cs-link:hover { color: var(--text-0); border-bottom-color: var(--text-0); }
-    .cs-link:disabled { opacity: .4; cursor: default; }
-    .cs-status { font-size: 9px; letter-spacing: .1em; color: var(--cyan); text-transform: uppercase; }
-    .cs-assumption {
-      display: flex; align-items: center; gap: 8px; flex: 0 0 auto;
-      padding: 4px 16px; border-bottom: 1px solid var(--border); background: var(--bg-1);
+    .as-swap:hover { color: var(--text-0); }
+    .as-subject-meta {
+      display: flex; gap: 12px; margin-top: 4px;
+      font-family: var(--font-mono); font-size: 9px; color: var(--text-3); letter-spacing: .02em;
+    }
+    .as-subject-meta span { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .as-subject-meta span.ok { color: var(--cyan); }
+    .as-subject-meta span.warn { color: var(--yellow); }
+    .as-subject-meta .as-meta-gap { flex: 0 0 29px; }
+    .as-diff-line { display: flex; align-items: baseline; gap: 10px; margin-top: 7px; }
+    .as-diff-k {
+      font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .13em;
+      color: var(--text-3); white-space: nowrap;
+    }
+    .as-diff-line input {
+      flex: 1; min-width: 0; background: transparent; border: 0; border-bottom: 1px dashed var(--border);
+      font-family: var(--font-mono); font-size: 10.5px; color: var(--text-1); padding: 2px 0; user-select: text;
+    }
+    .as-diff-line input::placeholder { color: var(--text-3); }
+    .as-diff-line input:focus { outline: none; border-bottom-color: var(--text-0); }
+
+    .as-body {
+      flex: 1 1 auto; min-height: 0; display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(270px, .85fr);
+    }
+    .as-evidence { min-width: 0; min-height: 0; overflow-y: auto; padding: 9px 20px 12px; }
+    .as-move {
+      min-width: 0; min-height: 0; overflow-y: auto; padding: 9px 18px 14px;
+      border-left: 1px solid var(--border); background: var(--bg-1);
+    }
+
+    /* Evidence mode */
+    .as-ev { display: flex; flex-direction: column; }
+    .as-ev[hidden], .as-plan[hidden] { display: none !important; }
+    .as-verdict-line { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+    .as-verdict-word {
+      font-family: var(--font-mono); font-size: 29px; font-weight: 700; letter-spacing: .01em;
+      line-height: 1; text-transform: uppercase; color: var(--text-3);
+      transition: color .18s ease;
+    }
+    .as-verdict-word.separable { color: var(--text-0); }
+    .as-verdict-word.fragile { color: var(--yellow); }
+    .as-verdict-word.confusable { color: var(--red); }
+    .as-verdict-word.insufficient { color: var(--text-3); }
+    .as-verdict-sub { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-2); letter-spacing: .02em; }
+    .as-gauge { width: 100%; height: 86px; display: block; margin-top: 1px; }
+    .as-gates {
+      display: flex; gap: 6px 18px; flex-wrap: wrap; align-items: baseline;
       font-family: var(--font-mono); font-size: 9px; color: var(--text-3);
+      padding-top: 6px; border-top: 1px solid var(--border);
     }
-    .cs-assumption input {
-      flex: 1; background: transparent; border: 0; border-bottom: 1px dashed var(--border);
-      color: var(--text-1); font-family: var(--font-mono); font-size: 10px; padding: 1px 0; user-select: text;
+    .as-gate { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+    .as-gate b { font-weight: 600; color: var(--text-1); }
+    .as-gate .as-gate-mark { font-size: 9px; color: var(--text-3); }
+    .as-gate.pass b { color: var(--text-0); }
+    .as-gate.pass .as-gate-mark { color: var(--cyan); }
+    .as-gate.fail .as-gate-mark { color: var(--red); }
+    .as-gate.fail b { color: var(--red); }
+    .as-decision { font-size: 11.5px; line-height: 1.42; color: var(--text-1); margin: 6px 0 0; }
+    .as-decision b { color: var(--text-0); font-weight: 650; }
+    .as-sec-head {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+      margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--border);
+      font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .14em;
+      text-transform: uppercase; color: var(--text-3);
     }
-    .cs-assumption input:focus { outline: none; border-bottom-color: var(--text-0); }
-    .cs-stage-wrap { position: relative; flex: 1 1 auto; min-height: 220px; }
-    #csStage { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
-    .cs-inline {
-      position: absolute; left: 16px; bottom: 12px; display: none; align-items: center; gap: 8px;
-      background: var(--bg-0); border: 1px solid var(--border-strong); padding: 5px 8px;
-      font-family: var(--font-mono); font-size: 10px; z-index: 2;
+    .as-sec-note {
+      letter-spacing: 0; text-transform: none; font-size: 9px; color: var(--text-3);
+      text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    .cs-inline.open { display: flex; }
-    .cs-inline input {
-      border: 0; border-bottom: 1px solid var(--border-strong); background: transparent;
-      color: var(--text-0); font-family: var(--font-mono); font-size: 11px; width: 150px; user-select: text;
+    .as-ridge { width: 100%; height: 118px; display: block; margin-top: 2px; }
+
+    /* Channel anatomy rows */
+    .as-channels { display: flex; flex-direction: column; margin-top: 2px; }
+    .as-ch, .as-ch-scale {
+      display: grid; grid-template-columns: minmax(92px, 128px) minmax(0, 1fr) 86px;
+      align-items: center; gap: 12px; width: 100%;
     }
-    .cs-inline input:focus { outline: none; }
-    .cs-inline .cs-hint { color: var(--text-3); font-size: 9px; }
-    .cs-readout {
-      flex: 0 0 auto; display: grid; grid-template-columns: 145px 145px 1fr;
-      border-top: 1px solid var(--border-strong); background: var(--bg-1);
-      font-family: var(--font-mono); font-size: 10px; min-height: 54px;
+    .as-ch {
+      background: none; border: 0; border-bottom: 1px solid var(--border);
+      padding: 5px 2px; text-align: left; cursor: pointer;
+      font-family: var(--font-mono); color: var(--text-1);
     }
-    .cs-cell { padding: 7px 14px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-    .cs-cell:last-child { border-right: 0; }
-    .cs-cell-k { font-size: 8px; letter-spacing: .12em; color: var(--text-3); text-transform: uppercase; }
-    .cs-cell-v { font-size: 13px; color: var(--text-0); font-weight: 600; }
-    .cs-cell-v.warn { color: var(--yellow); }
-    .cs-cell-v.bad { color: var(--red); }
-    .cs-cell-v.ok { color: var(--cyan); }
-    .cs-move { font-family: var(--font); font-size: 11px; color: var(--text-1); line-height: 1.35; }
-    .cs-tiers { font-family: var(--font-mono); font-size: 9px; color: var(--text-3); margin-top: 2px; }
-    @media (max-width: 820px) {
-      .cs-readout { grid-template-columns: 110px 110px 1fr; }
-      .cs-cmd-actions { margin-left: 0; width: 100%; }
+    .as-ch:hover { background: var(--bg-1); }
+    .as-ch:focus-visible { outline: 1px solid var(--cyan); outline-offset: -1px; }
+    .as-ch-name {
+      font-size: 10.5px; font-weight: 600; color: var(--text-0); letter-spacing: .02em;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .as-ch-track { position: relative; height: 14px; display: block; }
+    .as-ch-track::before {
+      content: ''; position: absolute; left: 0; right: 0; top: 6.5px; height: 1px; background: var(--border);
+    }
+    .as-ch-fill { position: absolute; left: 0; top: 6.5px; height: 1px; background: var(--text-2); }
+    .as-ch-tick { position: absolute; top: 3px; bottom: 3px; width: 1px; background: var(--border-strong); opacity: .35; }
+    .as-ch-dot {
+      position: absolute; top: 2.5px; width: 9px; height: 9px; margin-left: -4.5px;
+      border-radius: 50%; border: 1.5px solid var(--text-0); background: var(--bg-0); box-sizing: border-box;
+    }
+    .as-ch-dot.good { background: var(--text-0); border-color: var(--text-0); }
+    .as-ch-dot.mid { background: var(--yellow); border-color: var(--yellow); }
+    .as-ch-dot.poor { background: var(--red); border-color: var(--red); }
+    .as-ch-dot.silent { background: transparent; border-style: dotted; border-color: var(--text-3); }
+    .as-ch-val {
+      font-size: 9.5px; color: var(--text-2); text-align: right; white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis;
+    }
+    .as-ch.silent .as-ch-name { color: var(--text-3); font-weight: 500; }
+    .as-ch.off { opacity: .38; }
+    .as-ch.off .as-ch-name { text-decoration: line-through; }
+    .as-ch.off .as-ch-track::before { background: transparent; border-top: 1px dashed var(--border); }
+    .as-ch-scale {
+      padding: 3px 2px 0; font-family: var(--font-mono); font-size: 8px;
+      letter-spacing: .04em; color: var(--text-3);
+    }
+    .as-ch-scale span:nth-child(2) { display: flex; justify-content: space-between; }
+    .as-ch-scale span:nth-child(2) i { font-style: normal; }
+
+    /* Plan mode */
+    .as-plan { display: flex; flex-direction: column; }
+    .as-plan-lead {
+      font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .16em;
+      text-transform: uppercase; color: var(--text-3); margin-bottom: 2px;
+    }
+    .as-plan-step {
+      display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px;
+      padding: 9px 0; border-bottom: 1px solid var(--border);
+    }
+    .as-plan-step:last-of-type { border-bottom: 0; }
+    .as-plan-num {
+      font-family: var(--font-mono); font-size: 21px; font-weight: 700;
+      color: var(--border); line-height: 1; padding-top: 1px;
+    }
+    .as-plan-t {
+      font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .14em;
+      text-transform: uppercase; color: var(--text-3); margin-bottom: 3px;
+    }
+    .as-plan-body { font-size: 12px; line-height: 1.5; color: var(--text-1); }
+    .as-plan-body b { color: var(--text-0); font-weight: 650; }
+    .as-plan-body p { margin: 0 0 4px; }
+    .as-plan-body p:last-child { margin-bottom: 0; }
+    .as-plan-body .as-mono { font-family: var(--font-mono); font-size: 10px; color: var(--text-2); }
+    .as-seq { display: flex; gap: 4px; margin: 6px 0; flex-wrap: wrap; }
+    .as-seq span {
+      font-family: var(--font-mono); font-size: 9.5px; padding: 2px 7px;
+      border: 1px solid var(--border); color: var(--text-2); border-radius: 2px;
+    }
+    .as-seq span.a { border-color: var(--text-0); color: var(--text-0); font-weight: 600; }
+    .as-seq span.b { border-color: var(--cyan); color: var(--cyan); font-weight: 600; }
+    .as-plan-actions { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; padding-top: 10px; }
+
+    /* Coverage lines */
+    .as-principle { padding: 5px 0 4px; border-bottom: 1px dotted var(--border); }
+    .as-principle:last-child { border-bottom: 0; }
+    .as-principle-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .as-principle-name { font-family: var(--font-mono); font-size: 10px; font-weight: 600; color: var(--text-0); }
+    .as-principle-status { font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .08em; text-transform: uppercase; }
+    .as-principle-status.have { color: var(--cyan); }
+    .as-principle-status.gap { color: var(--red); }
+    .as-principle-opt { font-size: 10px; line-height: 1.45; color: var(--text-2); margin-top: 2px; }
+    .as-principle-opt b { color: var(--text-1); font-weight: 600; }
+    .as-principle-opt .as-cost { font-family: var(--font-mono); font-size: 9px; color: var(--text-3); }
+    .as-unmapped { font-size: 10px; line-height: 1.45; color: var(--text-3); padding-top: 4px; }
+    .as-unmapped b { color: var(--text-1); font-weight: 600; }
+    .as-honest { font-size: 9.5px; line-height: 1.4; color: var(--text-3); margin-top: 5px; }
+
+    /* Move column */
+    .as-mv-block { padding-bottom: 11px; margin-bottom: 11px; border-bottom: 1px solid var(--border); }
+    .as-mv-block:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+    .as-mv-k {
+      font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .15em;
+      text-transform: uppercase; color: var(--text-3); margin-bottom: 4px;
+    }
+    .as-mv-lead { font-size: 13px; line-height: 1.38; color: var(--text-0); font-weight: 650; }
+    .as-mv-body { font-size: 11px; line-height: 1.5; color: var(--text-2); margin-top: 3px; }
+    .as-mv-body b { color: var(--text-0); }
+    .as-mv-why { font-size: 10.5px; line-height: 1.52; color: var(--text-2); }
+    .as-mv-actions { display: flex; gap: 4px 14px; flex-wrap: wrap; align-items: center; margin-top: 7px; }
+    .as-link {
+      background: none; border: 0; padding: 2px 0; cursor: pointer; font-family: var(--font-mono);
+      font-size: 9.5px; letter-spacing: .05em; color: var(--text-0);
+      border-bottom: 1px solid var(--border-strong); border-radius: 0;
+    }
+    .as-link:hover { color: var(--cyan); border-bottom-color: var(--cyan); }
+    .as-link:disabled { opacity: .35; cursor: default; }
+    .as-link.quiet { color: var(--text-2); border-bottom-color: var(--border); }
+    .as-brief-row {
+      display: flex; align-items: baseline; gap: 8px; padding: 5px 0;
+      border-bottom: 1px dotted var(--border); font-family: var(--font-mono); font-size: 9.5px;
+    }
+    .as-brief-row:last-child { border-bottom: 0; }
+    .as-brief-open {
+      background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: var(--text-0);
+      display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; text-align: left;
+    }
+    .as-brief-open:hover { color: var(--cyan); }
+    .as-brief-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .as-brief-v { letter-spacing: .04em; text-transform: uppercase; font-size: 8.5px; color: var(--text-3); white-space: nowrap; }
+    .as-brief-v.separable { color: var(--text-0); }
+    .as-brief-v.fragile { color: var(--yellow); }
+    .as-brief-v.confusable { color: var(--red); }
+    .as-brief-del {
+      background: none; border: 0; padding: 0; cursor: pointer; font: inherit;
+      font-size: 9px; color: var(--text-3);
+    }
+    .as-brief-del:hover { color: var(--red); }
+    .as-mv-empty { font-size: 10px; color: var(--text-3); line-height: 1.45; }
+
+    /* Footer telemetry */
+    .as-foot {
+      flex: 0 0 auto; display: flex; gap: 6px 18px; flex-wrap: wrap; align-items: baseline;
+      padding: 5px 20px; border-top: 1px solid var(--border); background: var(--bg-1);
+      font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .04em; color: var(--text-3);
+    }
+    .as-foot b { color: var(--text-2); font-weight: 500; }
+    .as-foot .as-foot-array { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    @media (max-width: 900px) {
+      .as-body { grid-template-columns: 1fr; overflow-y: auto; }
+      .as-evidence, .as-move { overflow: visible; }
+      .as-move { border-left: 0; border-top: 1px solid var(--border); }
+      .as-subject { font-size: 18px; }
+    }
+    @media (max-width: 620px) {
+      .as-ch, .as-ch-scale { grid-template-columns: minmax(74px, 96px) minmax(0, 1fr) 64px; gap: 8px; }
     }
 
     .check-saved { border-top: 1px solid var(--border); padding-top: 10px; }
@@ -4539,40 +4719,49 @@
                 </div>
               </div>
             </div>
-          <!-- Array Stage — a contrast bench, not a form. -->
+          <!-- Array Stage — the capability brief: contrast, evidence, next move. -->
           <div class="src-view" id="src-target">
-            <div class="cs-command">
-              <span class="cs-mark">CASE</span>
-              <input class="cs-subject" id="csA" type="text" spellcheck="false" placeholder="name a substance, sample, or condition" />
-              <span class="cs-bridge">⟷</span>
-              <input class="cs-subject" id="csB" type="text" spellcheck="false" placeholder="name what it must be told from" />
-              <div class="cs-cmd-actions">
-                <button class="cs-link" id="csDeclare" type="button">+ declare vector</button>
-                <button class="cs-link" id="csImport" type="button">import spec</button>
-                <input type="file" id="csFile" accept=".json,.csv,application/json,text/csv" hidden />
-                <span class="cs-status" id="csStatus">prior</span>
+            <div class="as-wrap">
+              <header class="as-contrast">
+                <div class="as-contrast-kicker">CONTRAST · what must be told apart?</div>
+                <div class="as-contrast-line">
+                  <input class="as-subject" id="asA" type="text" list="asLibraryList" spellcheck="false" autocomplete="off" placeholder="any sample, smell, or condition" aria-label="First subject" />
+                  <button class="as-swap" id="asSwap" type="button" title="Swap subjects" aria-label="Swap subjects">⇄</button>
+                  <input class="as-subject" id="asB" type="text" list="asLibraryList" spellcheck="false" autocomplete="off" placeholder="what it must be told from" aria-label="Second subject" />
+                </div>
+                <div class="as-subject-meta">
+                  <span id="asMetaA"></span>
+                  <span class="as-meta-gap"></span>
+                  <span id="asMetaB"></span>
+                </div>
+                <div class="as-diff-line">
+                  <label class="as-diff-k" for="asDiff">WHAT DIFFERS?</label>
+                  <input id="asDiff" type="text" list="asMarkerList" spellcheck="false" autocomplete="off" placeholder="name the marker compound(s) — unknown stays unknown" />
+                </div>
+                <datalist id="asLibraryList"></datalist>
+                <datalist id="asMarkerList"></datalist>
+              </header>
+              <div class="as-body">
+                <section class="as-evidence" id="asEvidence">
+                  <div class="as-ev" id="asEv" hidden>
+                    <div class="as-verdict-line">
+                      <span class="as-verdict-word" id="asVerdict">—</span>
+                      <span class="as-verdict-sub" id="asVerdictSub"></span>
+                    </div>
+                    <canvas id="asGauge" class="as-gauge"></canvas>
+                    <div class="as-gates" id="asGates"></div>
+                    <p class="as-decision" id="asDecision"></p>
+                    <div class="as-sec-head"><span>THE RECORDINGS ON THE DECIDING AXIS</span><span class="as-sec-note" id="asRidgeNote"></span></div>
+                    <canvas id="asRidge" class="as-ridge"></canvas>
+                    <div class="as-sec-head"><span>CHANNELS · click a channel to drop it from the test</span><span class="as-sec-note" id="asChanNote"></span></div>
+                    <div class="as-channels" id="asChannels"></div>
+                  </div>
+                  <div class="as-plan" id="asPlan" hidden></div>
+                </section>
+                <aside class="as-move" id="asMove"></aside>
               </div>
+              <footer class="as-foot" id="asFoot"></footer>
             </div>
-            <div class="cs-assumption">
-              <span>WHAT DIFFERS PHYSICALLY?</span>
-              <input id="csAssumption" type="text" spellcheck="false" placeholder="unknown — declare a chemical difference, or leave it unknown" />
-            </div>
-            <div class="cs-stage-wrap" id="csStageWrap">
-              <canvas id="csStage"></canvas>
-              <div class="cs-inline" id="csInline">
-                <span id="csInlineLabel">CHANNEL</span>
-                <input id="csInlineInput" type="text" spellcheck="false" />
-                <span class="cs-hint" id="csInlineHint">enter · M measured / S spec / E estimate</span>
-              </div>
-            </div>
-            <div class="cs-readout">
-              <div class="cs-cell"><span class="cs-cell-k">Separation</span><span class="cs-cell-v" id="csSep">—</span></div>
-              <div class="cs-cell"><span class="cs-cell-k">Verdict</span><span class="cs-cell-v" id="csVerdict">—</span></div>
-              <div class="cs-cell"><span class="cs-cell-k">Next move</span><span class="cs-move" id="csMove">—</span><span class="cs-tiers" id="csTiers"></span></div>
-            </div>
-          </div>
-
-
           </div>
 
           <!-- Vials — installable domain workspaces and reusable decision packs. -->

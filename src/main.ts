@@ -14,7 +14,8 @@ import * as VialRuntime from './vialRuntime';
 import * as VialProfile from './vialProfile';
 import { fetchVialRegistry, type RegistryVialEntry } from './vialRegistry';
 import { GUIDE_SECTIONS, guideSection } from './guide';
-import { computePlanner } from './capability/planner';
+import { minimalGateFixture, projectReplicates, subsetReplicateSet, trialsToReachLower, wilsonLower95 } from './capability/brief';
+import { MARKER_SUGGESTIONS, coverage, matchMarkers } from './capability/sensing';
 
 // Read a design token from :root once; canvas code must not re-hardcode the
 // same colors the CSS already owns, or a future theme change silently forks.
@@ -7634,777 +7635,1274 @@ document.getElementById('checkMatrixTrain')?.addEventListener('click', () => {
 });
 
 // ── Array Stage ──────────────────────────────────────────────────────────
-// A contrast bench, not a form: name any two things to tell apart, steer
-// sensor response vectors directly on the stage, read separation as geometry.
-// Subjects are free text; channels come from real recordings, imported driver
-// specs, or declarations. Unknown stays unknown — never inferred from a name.
+// The capability brief: name a contrast in your own words, see the real
+// leave-one-recording-out evidence from saved replicates, test what each
+// channel is worth by dropping it from the test, and get an executable next
+// move. No invented sensor responses, no closed catalog of subjects/markers.
 
-type StageTier = 'measured' | 'spec-sheet' | 'curated' | 'unknown';
-
-interface StageVector {
+interface StageBrief {
   id: string;
   name: string;
-  a: number;
-  b: number;
-  noise: number | null;
-  tier: StageTier;
-  source: string;
-  sessions: number;
-}
-
-interface StageState {
   a: string;
   b: string;
-  assumption: string;
-  vectors: StageVector[];
-  hoverId: string | null;
-  dragId: string | null;
-  inlineMode: 'closed' | 'declare' | 'tier' | 'noise';
-  inlineTargetId: string | null;
-  selectedTier: StageTier | null;
-  measuredFor: string;
-  loadedToken: string;
+  markers: string;
+  excluded: string[];
+  verdict: SeparationVerdict | 'plan';
+  acc: number | null;
+  nEval: number;
+  pValue: number | null;
+  bestD: number | null;
+  nA: number;
+  nB: number;
+  channels: string[];
+  savedAt: number;
 }
+const STAGE_BRIEF_KEY = 'osmograph.stage.briefs.v1';
+const STAGE_ARRAY_SAMPLE = 24;
 
-const stage: StageState = {
-  a: '', b: '', assumption: '',
-  vectors: [], hoverId: null, dragId: null,
-  inlineMode: 'closed', inlineTargetId: null, selectedTier: null,
-  measuredFor: '', loadedToken: '',
+interface StageArray { sig: string; channels: string[]; count: number; }
+
+const stage = {
+  a: '',
+  b: '',
+  markers: '',
+  lastPairKey: '',
+  excluded: new Set<string>(),
+  token: 0,
+  mode: 'idle' as 'idle' | 'loading' | 'evidence' | 'plan',
+  planReason: '' as '' | 'empty' | 'not-recorded' | 'different-array' | 'need-replicates',
+  pair: null as SmellPairSeparation | null,
+  pairSub: null as SmellPairSeparation | null,
+  cardA: null as SmellCardData | null,
+  cardB: null as SmellCardData | null,
+  repsA: null as SmellReplicates | null,
+  repsB: null as SmellReplicates | null,
+  arrays: [] as StageArray[],
+  arraysLoaded: false,
+  arraysGen: -1,
+  anim: { acc: NaN, lower: NaN, a: [] as number[], b: [] as number[] },
+  animRaf: 0,
+  ridgeValid: false,
+  deleteArm: '',
+  wired: false,
+  debounce: 0,
 };
 
-let stageCounter = 0;
-let stageHoverPixel: { x: number; y: number } | null = null;
-const stageCanvas = () => document.getElementById('csStage') as HTMLCanvasElement | null;
-const stageOpen = () => !!document.getElementById('src-target')?.classList.contains('active');
-
-function stageTierFrom(raw: string | null | undefined): StageTier {
-  const t = (raw || '').trim().toLowerCase();
-  if (t === 'measured') return 'measured';
-  if (t === 'spec-sheet' || t === 'spec' || t === 'datasheet') return 'spec-sheet';
-  if (t === 'curated' || t === 'estimate' || t === 'curated-estimate') return 'curated';
-  return 'unknown';
+function stagePct(v: number): string {
+  return `${Math.round(v * 100)}%`;
 }
 
-function stageVectorGeometry(v: StageVector): { vx: number; vy: number; scored: boolean } {
-  const sigma = v.noise && v.noise > 0 ? v.noise : 1;
-  const vx = (v.a - v.b) / (Math.SQRT2 * sigma);
-  const vy = (v.a + v.b) / (Math.SQRT2 * sigma);
-  const scored = v.tier !== 'unknown' && v.noise !== null && v.noise > 0;
-  return { vx, vy, scored };
+/** The held-out accuracy the verdict is actually based on: the best of the
+ *  combined, level, and shape views (the same maximum the permutation test
+ *  uses inside each shuffle). */
+function stageAccOf(p: SmellPairSeparation): { acc: number; view: string } {
+  const views = [
+    { label: 'together', acc: p.acc },
+    { label: 'level', acc: p.accLevel },
+    { label: 'shape', acc: p.accShape },
+  ].filter(v => Number.isFinite(v.acc)).sort((x, y) => y.acc - x.acc);
+  return views.length ? { acc: views[0].acc, view: views[0].label } : { acc: NaN, view: '' };
 }
 
-function stageScored(): StageVector[] {
-  return stage.vectors.filter(v => stageVectorGeometry(v).scored);
-}
-
-function stageFisher(): number {
-  return stageScored().reduce((sum, v) => {
-    const g = stageVectorGeometry(v);
-    return sum + g.vx * g.vx;
-  }, 0);
-}
-
-function stageScale(W: number, H: number): number {
-  return Math.max(24, Math.min(54, Math.min(W, H) / 8));
-}
-
-function stageOrigin(W: number, H: number): { x: number; y: number } {
-  return { x: W / 2, y: H / 2 };
-}
-
-function stagePlan(sessions: number): ReturnType<typeof computePlanner> {
-  const a = stage.a.trim() || 'A';
-  const b = stage.b.trim() || 'B';
-  const specs = stageScored().map(v => ({
-    id: v.id,
-    name: v.name,
-    specificityClass: 'broad' as const,
-    physicalModel: 'index' as const,
-    sensitivities: { [a]: v.a, [b]: v.b },
-    noiseStd: v.noise,
-    driftPerHour: null, warmupSec: null, responseTimeSec: null,
-    cost: null, powerW: null,
-    provenance: v.tier,
-  }));
-  return computePlanner(
-    { task: 'discriminate', analytes: [a, b] },
-    specs,
-    { snr: 10, sessions },
-  );
-}
-
-// ── Measured responses from the user's own library ────────────────────────
-
-function stageMatchCard(name: string): SmellCardData | null {
-  const q = name.trim().toLowerCase();
+function stageCardFor(text: string): SmellCardData | null {
+  const q = text.trim().toLowerCase();
   if (!q) return null;
-  const exact = smellCards.find(c => c.key === q || c.substance.toLowerCase() === q);
-  if (exact) return exact;
-  const words = q.split(/[^a-z0-9]+/).filter(w => w.length > 2);
-  if (!words.length) return null;
-  const scored = smellCards.map(c => {
-    const hay = `${c.key} ${c.substance.toLowerCase()}`;
-    return { card: c, score: words.filter(w => hay.includes(w)).length };
-  }).filter(x => x.score > 0).sort((x, y) => y.score - x.score);
-  return scored[0]?.score === words.length ? scored[0].card : null;
+  return smellCards.find(c => c.key === q || c.substance.toLowerCase() === q) ?? null;
 }
 
-async function stageReplicateValues(card: SmellCardData): Promise<{ channels: string[]; rows: number[][] } | null> {
-  const usable = card.records.filter(r => !!r.file_id);
-  const groups = new Map<string, { channels: string[]; rows: number[][] }>();
-  for (const r of usable) {
+function stageSubjectMeta(text: string, card: SmellCardData | null, reps: SmellReplicates | null): { text: string; cls: string } {
+  const q = text.trim();
+  if (!q) return { text: 'anything — the library suggests, never restricts', cls: '' };
+  if (!card) {
+    return {
+      text: smellCards.length ? 'not in library — protocol below' : 'no library recordings yet — protocol below',
+      cls: '',
+    };
+  }
+  const usable = card.records.filter(r => !!r.file_id).length;
+  const tested = reps ? reps.rows.length : 0;
+  if (!usable) return { text: `${card.substance} · no usable recordings`, cls: 'warn' };
+  if (!tested) return { text: `${card.substance} · ${usable} recording${usable === 1 ? '' : 's'} · none usable on an array`, cls: 'warn' };
+  const ch = ` · ${reps!.channels.length} ch`;
+  const testedNote = tested < usable ? ` · ${tested} tested` : '';
+  return { text: `${card.substance} · ${usable} recording${usable === 1 ? '' : 's'}${testedNote}${ch}`, cls: 'ok' };
+}
+
+async function stageLibraryArrays(): Promise<StageArray[]> {
+  const seen = new Map<string, StageArray>();
+  const sample = sessions.filter(s => !!s.file_id).slice(0, STAGE_ARRAY_SAMPLE);
+  for (const r of sample) {
     const series = await loadCompareSeries(r.file_id!);
     if (!series || !series.channels.length) continue;
     const sig = series.channels.join('\u0000');
-    let g = groups.get(sig);
-    if (!g) { g = { channels: series.channels.slice(), rows: [] }; groups.set(sig, g); }
-    g.rows.push(series.channels.map((_, ci) => {
-      const norm = cmpNorm(series, ci);
-      return norm && norm.length ? meanOf(norm.slice(Math.floor(norm.length * 0.4))) : NaN;
-    }));
+    const cur = seen.get(sig);
+    if (cur) cur.count++;
+    else seen.set(sig, { sig, channels: series.channels.slice(), count: 1 });
   }
-  const best = [...groups.values()].sort((x, y) => y.rows.length - x.rows.length)[0];
-  return best || null;
+  return [...seen.values()].sort((x, y) => y.count - x.count);
 }
 
-async function stageLoadMeasured(): Promise<void> {
-  const a = stage.a.trim(), b = stage.b.trim();
-  if (!a || !b || a.toLowerCase() === b.toLowerCase()) return;
-  const token = `${a}\u0000${b}`;
-  stage.loadedToken = token;
-  const cardA = stageMatchCard(a), cardB = stageMatchCard(b);
-  if (!cardA || !cardB || cardA.key === cardB.key) {
-    stage.vectors = stage.vectors.filter(v => !v.source.startsWith('recordings'));
-    stage.measuredFor = 'none';
-    renderStage();
-    return;
+async function stageEnsureArrays(token: number): Promise<void> {
+  if (stage.arraysGen === smellCacheGen) { stage.arraysLoaded = true; return; }
+  const arrays = await stageLibraryArrays();
+  if (token !== stage.token) return;
+  stage.arrays = arrays;
+  stage.arraysGen = smellCacheGen;
+  stage.arraysLoaded = true;
+  if (stage.mode === 'plan') {
+    stagePaintPlan();
+    stagePaintFoot();
   }
-  const [fpA, fpB, repA, repB] = await Promise.all([
-    ensureMean(cardA), ensureMean(cardB),
-    stageReplicateValues(cardA), stageReplicateValues(cardB),
-  ]);
-  if (stage.loadedToken !== token) return;
-  if (!fpA || !fpB || !repA || !repB) {
-    stage.vectors = stage.vectors.filter(v => !v.source.startsWith('recordings'));
-    stage.measuredFor = 'none';
-    renderStage();
-    return;
-  }
-  const vectors: StageVector[] = [];
-  for (let i = 0; i < fpA.channels.length; i++) {
-    const ch = fpA.channels[i];
-    const j = fpB.channels.indexOf(ch);
-    if (j < 0) continue;
-    const av = fpA.values[i], bv = fpB.values[j];
-    if (!Number.isFinite(av) || !Number.isFinite(bv)) continue;
-    const deviations: number[] = [];
-    const pushDev = (rows: number[][], idx: number, mean: number) => {
-      for (const row of rows) {
-        const v = row[idx];
-        if (Number.isFinite(v)) deviations.push(v - mean);
-      }
-    };
-    pushDev(repA.rows, i, av);
-    pushDev(repB.rows, j, bv);
-    const enough = repA.rows.length >= 2 && repB.rows.length >= 2 && deviations.length >= 4;
-    const meanSq = deviations.reduce((s, d) => s + d * d, 0) / Math.max(1, deviations.length);
-    const noise = enough ? Math.max(0.03, Math.sqrt(meanSq)) : null;
-    vectors.push({
-      id: `m${++stageCounter}`,
-      name: ch,
-      a: av, b: bv,
-      noise,
-      tier: 'measured',
-      source: `recordings · ${cardA.substance} / ${cardB.substance}`,
-      sessions: Math.min(repA.rows.length, repB.rows.length),
-    });
-  }
-  const declared = stage.vectors.filter(v => !v.source.startsWith('recordings'));
-  stage.vectors = [...declared, ...vectors];
-  stage.measuredFor = `${token} · ${vectors.length} channel${vectors.length === 1 ? '' : 's'} · ${cardA.substance} vs ${cardB.substance}`;
-  renderStage();
 }
 
-// ── Import an open spec descriptor (JSON or CSV) ──────────────────────────
+async function runStage(): Promise<void> {
+  const token = ++stage.token;
+  const aText = stage.a.trim();
+  const bText = stage.b.trim();
+  const cardA = stageCardFor(aText);
+  const cardB = stageCardFor(bText);
+  stage.cardA = cardA;
+  stage.cardB = cardB;
+  stage.repsA = null;
+  stage.repsB = null;
+  stage.pair = null;
+  stage.pairSub = null;
+  stage.planReason = '';
 
-function stageImportText(text: string, filename: string): number {
-  const a = stage.a.trim() || 'A';
-  const b = stage.b.trim() || 'B';
-  let items: Array<Record<string, unknown>> = [];
-  const trimmed = text.trim();
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    let parsed: unknown;
-    try { parsed = JSON.parse(trimmed); } catch { return 0; }
-    const root = Array.isArray(parsed) ? parsed
-      : (parsed && typeof parsed === 'object'
-        ? ((parsed as Record<string, unknown>).channels
-          ?? (parsed as Record<string, unknown>).sensors
-          ?? (parsed as Record<string, unknown>).data) : null);
-    if (Array.isArray(root)) items = root.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object');
+  if (!aText || !bText) {
+    stage.mode = 'idle';
+    stagePaint();
+    return;
+  }
+  const identical = aText.toLowerCase() === bText.toLowerCase()
+    || (!!cardA && !!cardB && cardA.key === cardB.key);
+  if (identical) {
+    stage.mode = 'plan';
+    stage.planReason = 'empty';
+    stagePaint();
+    return;
+  }
+  if (!cardA || !cardB) {
+    stage.mode = 'plan';
+    stage.planReason = 'not-recorded';
+    stagePaint();
+    void stageEnsureArrays(token);
+    return;
+  }
+
+  stage.mode = 'loading';
+  stagePaint();
+
+  const [ra, rb] = await Promise.all([smellReplicates(cardA), smellReplicates(cardB)]);
+  if (token !== stage.token) return;
+  stage.repsA = ra;
+  stage.repsB = rb;
+
+  if (!ra || !rb) {
+    stage.mode = 'plan';
+    stage.planReason = 'need-replicates';
+    stagePaint();
+    void stageEnsureArrays(token);
+    return;
+  }
+  const sameArray = ra.channels.join('\u0000') === rb.channels.join('\u0000');
+  if (!sameArray) {
+    stage.mode = 'plan';
+    stage.planReason = 'different-array';
+    stagePaint();
+    void stageEnsureArrays(token);
+    return;
+  }
+  for (const ch of [...stage.excluded]) if (!ra.channels.includes(ch)) stage.excluded.delete(ch);
+  const full = makeSeparationPair(cardA, cardB, ra, rb);
+  if (!full) {
+    stage.mode = 'plan';
+    stage.planReason = 'need-replicates';
+    stagePaint();
+    void stageEnsureArrays(token);
+    return;
+  }
+  stage.pair = full;
+  stage.mode = 'evidence';
+  stageComputeSubset();
+  stagePaint();
+  void stageEnsureArrays(token);
+}
+
+function stageComputeSubset(): void {
+  const ra = stage.repsA;
+  const rb = stage.repsB;
+  const cardA = stage.cardA;
+  const cardB = stage.cardB;
+  if (!ra || !rb || !cardA || !cardB || !stage.pair) return;
+  const keep = ra.channels.map((_, i) => i).filter(i => !stage.excluded.has(ra.channels[i]));
+  if (keep.length === ra.channels.length) {
+    stage.pairSub = stage.pair;
+  } else if (!keep.length) {
+    stage.pairSub = null;
   } else {
-    const lines = trimmed.split(/\r?\n/).filter(Boolean);
-    if (lines.length < 2) return 0;
-    const delim = lines[0].includes('\t') ? '\t' : ',';
-    const head = lines[0].split(delim).map(s => s.trim().toLowerCase());
-    for (const line of lines.slice(1)) {
-      const cells = line.split(delim).map(s => s.trim());
-      const row: Record<string, unknown> = {};
-      head.forEach((h, i) => { row[h] = cells[i] ?? ''; });
-      items.push(row);
-    }
+    const sa = subsetReplicateSet(ra, keep, FP);
+    const sb = subsetReplicateSet(rb, keep, FP);
+    stage.pairSub = makeSeparationPair(cardA, cardB, sa, sb);
   }
-  const added: StageVector[] = [];
-  for (const item of items) {
-    const name = String(item.name ?? item.id ?? item.channel ?? '').trim();
-    if (!name) continue;
-    const responses = (item.responses && typeof item.responses === 'object')
-      ? item.responses as Record<string, unknown> : null;
-    const pick = (keys: string[], fallbackA: string, fallbackB: string): [number, number] => {
-      const find = (list: string[]) => {
-        for (const k of list) {
-          const v = item[k];
-          if (typeof v === 'number' && Number.isFinite(v)) return v;
-          if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
-        }
-        return null;
-      };
-      let av = find(keys.map(k => `${k}_a`).concat(keys, ['a', 'response_a', 'subject_a']));
-      let bv = find(keys.map(k => `${k}_b`).concat(keys, ['b', 'response_b', 'subject_b']));
-      if (responses) {
-        for (const [k, v] of Object.entries(responses)) {
-          const n = typeof v === 'number' ? v : Number(v);
-          if (!Number.isFinite(n)) continue;
-          if (k.toLowerCase() === a.toLowerCase() || k.toLowerCase() === fallbackA) av = n;
-          if (k.toLowerCase() === b.toLowerCase() || k.toLowerCase() === fallbackB) bv = n;
-        }
-      }
-      return [av ?? 0, bv ?? 0];
-    };
-    const [av, bv] = pick(['response', 'value', 'signal'], 'a', 'b');
-    const rawNoise = item.noiseStd ?? item.noise_std ?? item.noise ?? item.sigma;
-    const noise = rawNoise === undefined || rawNoise === null || rawNoise === ''
-      ? null : Number(rawNoise);
-    const sessions = Number(item.sessions ?? 0);
-    added.push({
-      id: `i${++stageCounter}`,
-      name,
-      a: av, b: bv,
-      noise: Number.isFinite(noise) && (noise as number) > 0 ? (noise as number) : null,
-      tier: stageTierFrom(String(item.provenance ?? item.tier ?? '')),
-      source: `import · ${filename}`,
-      sessions: Number.isFinite(sessions) && sessions >= 0 ? sessions : 0,
-    });
-  }
-  stage.vectors = added;
-  return added.length;
 }
 
-// ── Inline declaration (keyboard-only, no cards) ──────────────────────────
+function stageApplyExclusions(animate: boolean): void {
+  if (!stage.pair) return;
+  stageComputeSubset();
+  stagePaintEvidence(animate);
+  stagePaintMove();
+  stagePaintFoot();
+}
+// ── Painting ──────────────────────────────────────────────────────────────
 
-function stageInlineOpen(mode: StageState['inlineMode'], targetId: string | null = null): void {
-  stage.inlineMode = mode;
-  stage.inlineTargetId = targetId;
-  const box = document.getElementById('csInline');
-  const label = document.getElementById('csInlineLabel');
-  const input = document.getElementById('csInlineInput') as HTMLInputElement | null;
-  const hint = document.getElementById('csInlineHint');
-  if (!box || !input || !label || !hint) return;
-  box.classList.add('open');
-  if (mode === 'declare') {
-    label.textContent = 'CHANNEL NAME';
-    input.value = '';
-    input.placeholder = 'any channel or part number';
-    hint.textContent = 'enter · then declare provenance';
-  } else if (mode === 'tier') {
-    label.textContent = 'PROVENANCE';
-    input.value = '';
-    input.placeholder = 'M / S / E';
-    hint.textContent = 'measured / spec-sheet / estimate · esc to leave unknown';
+function stagePaintMeta(): void {
+  const aEl = document.getElementById('asMetaA');
+  const bEl = document.getElementById('asMetaB');
+  const ma = stageSubjectMeta(stage.a, stage.cardA, stage.repsA);
+  const mb = stageSubjectMeta(stage.b, stage.cardB, stage.repsB);
+  if (aEl) { aEl.textContent = ma.text; aEl.className = ma.cls; }
+  if (bEl) { bEl.textContent = mb.text; bEl.className = mb.cls; }
+}
+
+function stagePaint(): void {
+  stagePaintMeta();
+  const evidence = document.getElementById('asEvidence');
+  if (evidence) evidence.scrollTop = 0;
+  const ev = document.getElementById('asEv');
+  const plan = document.getElementById('asPlan');
+  if (stage.mode === 'evidence') {
+    if (ev) ev.hidden = false;
+    if (plan) plan.hidden = true;
+    stagePaintEvidence(false);
   } else {
-    label.textContent = 'NOISE σ';
-    input.value = '';
-    input.placeholder = 'e.g. 0.20';
-    hint.textContent = 'relative std in response units · required to score';
+    if (ev) ev.hidden = true;
+    if (plan) plan.hidden = false;
+    stagePaintPlan();
   }
-  input.focus();
+  stagePaintMove();
+  stagePaintFoot();
 }
 
-function stageInlineClose(): void {
-  stage.inlineMode = 'closed';
-  stage.inlineTargetId = null;
-  stage.selectedTier = null;
-  document.getElementById('csInline')?.classList.remove('open');
+function stageChannelRows(full: SmellPairSeparation, arrayChannels: string[]): string {
+  const byName = new Map(full.channels.map(c => [c.channel, c]));
+  const rows = arrayChannels.map((name) => {
+    const c = byName.get(name);
+    const off = stage.excluded.has(name);
+    const d = c && Number.isFinite(c.d) ? c.d : NaN;
+    const silent = !!c && c.silentA && c.silentB;
+    const cls = silent || !Number.isFinite(d) ? 'silent' : d >= 2 ? 'good' : d >= 1.2 ? 'mid' : 'poor';
+    const pos = Number.isFinite(d) ? (Math.min(d, 3) / 3) * 100 : 0;
+    const val = silent ? 'silent' : !Number.isFinite(d) ? 'n/a' : `${d.toFixed(1)}σ${c && c.feature && c.feature !== 'settled' ? ` ${c.feature}` : ''}`;
+    const title = c
+      ? `${name} · ${c.feature || 'feature'} · ${Number.isFinite(d) ? `${d.toFixed(2)}σ` : 'n/a'}${silent ? ' · flat on both subjects' : ''} — click to ${off ? 'include' : 'exclude'} · shift-click to solo`
+      : `${name} — click to ${off ? 'include' : 'exclude'} · shift-click to solo`;
+    return `<button type="button" class="as-ch${off ? ' off' : ''}${silent ? ' silent' : ''}" data-as-ch="${esc(name)}" aria-pressed="${!off}" title="${esc(title)}">
+      <span class="as-ch-name">${esc(name)}</span>
+      <span class="as-ch-track">${Number.isFinite(d) ? `<span class="as-ch-fill" style="width:${pos.toFixed(1)}%"></span>` : ''}<span class="as-ch-tick" style="left:40%"></span><span class="as-ch-dot ${cls}" style="left:${pos.toFixed(1)}%"></span></span>
+      <span class="as-ch-val">${esc(val)}</span>
+    </button>`;
+  }).join('');
+  return rows + `<div class="as-ch-scale" aria-hidden="true"><span></span><span><i>0σ</i><i>1.2σ gate</i><i>3σ+</i></span><span></span></div>`;
 }
 
-function stageInlineSubmit(raw: string): void {
-  const value = raw.trim();
-  const target = stage.vectors.find(v => v.id === stage.inlineTargetId);
-  if (stage.inlineMode === 'declare') {
-    const name = value || `CH-${stage.vectors.length + 1}`;
-    const v: StageVector = {
-      id: `d${++stageCounter}`, name,
-      a: 0.6, b: -0.6, noise: null, tier: 'unknown',
-      source: 'declared on stage', sessions: 0,
-    };
-    stage.vectors.push(v);
-    stageInlineOpen('tier', v.id);
-    drawStage();
+function stagePaintEvidence(animate: boolean): void {
+  const full = stage.pair;
+  const repA = stage.repsA;
+  const repB = stage.repsB;
+  if (!full || !repA || !repB) return;
+  const pair = stage.pairSub;
+  const word = document.getElementById('asVerdict');
+  const sub = document.getElementById('asVerdictSub');
+  const decision = document.getElementById('asDecision');
+  const gates = document.getElementById('asGates');
+  const chanList = document.getElementById('asChannels');
+  const chanNote = document.getElementById('asChanNote');
+  const ridgeNote = document.getElementById('asRidgeNote');
+
+  if (!pair) {
+    cancelAnimationFrame(stage.animRaf);
+    stage.anim = { acc: NaN, lower: NaN, a: [], b: [] };
+    stage.ridgeValid = false;
+    if (word) { word.textContent = 'NO CHANNELS'; word.className = 'as-verdict-word insufficient'; }
+    if (sub) sub.textContent = 'every channel is dropped from the test';
+    if (gates) gates.innerHTML = '';
+    if (decision) decision.innerHTML = 'No channels are included. Click a channel below to put it back into the test.';
+    if (ridgeNote) ridgeNote.textContent = '';
+    if (chanList) chanList.innerHTML = stageChannelRows(full, repA.channels);
+    if (chanNote) chanNote.textContent = `0/${repA.channels.length} included`;
+    stageDrawGauge();
+    stageDrawRidge();
     return;
   }
-  if (stage.inlineMode === 'tier' && target) {
-    const t = value.toLowerCase().startsWith('m') ? 'measured'
-      : value.toLowerCase().startsWith('s') ? 'spec-sheet'
-        : value.toLowerCase().startsWith('e') ? 'curated' : null;
-    if (!t) { stageInlineClose(); drawStage(); return; }
-    target.tier = t;
-    if (t === 'curated') {
-      // Curated tier explicitly carries an estimated noise floor; never bridged to spec/measured.
-      target.noise = 0.35;
-      target.source = 'declared · curated estimate (noise σ=0.35 estimated)';
-      stageInlineClose();
+
+  const accInfo = stageAccOf(pair);
+  const acc = accInfo.acc;
+  const k = Number.isFinite(acc) ? Math.round(acc * pair.nEval) : NaN;
+  const lower = Number.isFinite(k) && pair.nEval > 0 ? wilsonLower95(k, pair.nEval) : NaN;
+  const best = pair.best;
+  const bestD = best && Number.isFinite(best.d) ? best.d : NaN;
+  const pVal = Number.isFinite(pair.pValue) ? pair.pValue : NaN;
+
+  if (word) {
+    word.textContent = SEP_VERDICT_LABEL[pair.verdict].toUpperCase();
+    word.className = `as-verdict-word ${pair.verdict}`;
+  }
+  const viewNote = accInfo.view && accInfo.view !== 'together' ? ` · ${accInfo.view} view` : '';
+  const subsetNote = pair.channels.length < full.channels.length ? ` · ${pair.channels.length}/${full.channels.length} channels` : '';
+  if (sub) {
+    sub.textContent = Number.isFinite(acc)
+      ? `${k}/${pair.nEval} left-out correct${viewNote} · 95% lower ${stagePct(lower)}${Number.isFinite(pVal) ? ` · p ${pVal < 0.001 ? '< 0.001' : `= ${pVal.toFixed(3)}`}` : ''} · ${pair.nA} vs ${pair.nB} recordings${subsetNote}`
+      : `${pair.nA} vs ${pair.nB} recordings${subsetNote} — at least 2 per subject needed for a verdict`;
+  }
+
+  if (gates) {
+    const item = (label: string, value: string, pass: boolean | null): string =>
+      `<span class="as-gate${pass === null ? '' : pass ? ' pass' : ' fail'}"><span class="as-gate-mark">${pass === null ? '·' : pass ? '✓' : '✗'}</span>${label} <b>${value}</b></span>`;
+    const tokens: string[] = [];
+    tokens.push(item('95% lower', `${Number.isFinite(lower) ? stagePct(lower) : '—'} / 55%`, Number.isFinite(lower) ? lower >= 0.55 : null));
+    tokens.push(item('margin', `${best && Number.isFinite(bestD) ? `${esc(best.channel)} ` : ''}${Number.isFinite(bestD) ? `${bestD.toFixed(1)}σ` : '—'} / 1.2σ`, Number.isFinite(bestD) ? bestD >= 1.2 : null));
+    tokens.push(item('shuffle p', `${Number.isFinite(pVal) ? (pVal < 0.001 ? '<0.001' : pVal.toFixed(3)) : '—'} / 0.05`, Number.isFinite(pVal) ? pVal <= 0.05 : null));
+    if (pair.nEval) tokens.push(`<span class="as-gate"><b>${pair.nEval}</b> held-out</span>`);
+    gates.innerHTML = tokens.join('');
+  }
+
+  if (decision) {
+    let html = '';
+    if (pair.verdict === 'separable') {
+      html = `<b>Yes, on this array.</b> ${k}/${pair.nEval} held-out recordings land with their own subject and the conservative bound clears the gate. Validate on a fresh session before trusting a new sample.`;
+    } else if (pair.verdict === 'fragile') {
+      const dNote = Number.isFinite(bestD) && bestD < 1.2 ? `, and the best channel margin is ${bestD.toFixed(1)}σ against 1.2σ` : '';
+      html = `<b>Not yet.</b> Some replicates separate, but the 95% lower bound is ${Number.isFinite(lower) ? stagePct(lower) : '—'} against a 55% gate${dNote}. Add comparable replicates before trusting a new session.`;
+    } else if (pair.verdict === 'confusable') {
+      html = `<b>No, not reliably.</b> On this array the two subjects overlap too much: best channel margin ${Number.isFinite(bestD) ? `${bestD.toFixed(1)}σ` : 'unknown'}, 95% lower bound ${Number.isFinite(lower) ? stagePct(lower) : '—'}.`;
     } else {
-      stageInlineOpen('noise', target.id);
+      html = `<b>Not enough evidence.</b> Add at least two recordings per subject on the same array — three or more is the real floor.`;
     }
-    renderStage();
-    return;
+    decision.innerHTML = html;
   }
-  if (stage.inlineMode === 'noise' && target) {
-    const n = parseFloat(value);
-    if (Number.isFinite(n) && n > 0) {
-      target.noise = n;
-      target.source = `${target.tier === 'measured' ? 'declared · measured' : 'declared · spec-sheet'} (σ=${n})`;
-    }
-    stageInlineClose();
-    renderStage();
+
+  if (chanList) chanList.innerHTML = stageChannelRows(full, repA.channels);
+  const kept = repA.channels.filter(ch => !stage.excluded.has(ch));
+  if (chanNote) chanNote.textContent = `${kept.length}/${repA.channels.length} included · shift-click solos`;
+
+  const keepIdx = repA.channels.map((_, i) => i).filter(i => !stage.excluded.has(repA.channels[i]));
+  const proj = keepIdx.length ? projectReplicates(repA, repB, keepIdx, FP, FINGERPRINT_FEATURES) : null;
+  stage.ridgeValid = !!proj && proj.used.length > 0;
+  if (ridgeNote) {
+    ridgeNote.textContent = stage.ridgeValid && proj
+      ? `descriptive axis · ${proj.used.slice(0, 3).join(' · ')}${proj.used.length > 3 ? ' …' : ''}`
+      : 'each dot is one saved recording';
+  }
+  const target = {
+    acc: Number.isFinite(acc) ? acc : NaN,
+    lower: Number.isFinite(lower) ? lower : NaN,
+    a: proj ? proj.a : [],
+    b: proj ? proj.b : [],
+  };
+  if (animate) {
+    stageAnimateTo(target);
+  } else {
+    cancelAnimationFrame(stage.animRaf);
+    stage.anim = target;
+    stageDrawGauge();
+    stageDrawRidge();
   }
 }
 
-// ── Canvas render ─────────────────────────────────────────────────────────
+function stageAnimateTo(target: { acc: number; lower: number; a: number[]; b: number[] }): void {
+  const from = { ...stage.anim };
+  cancelAnimationFrame(stage.animRaf);
+  const sameShape = from.a.length === target.a.length && from.b.length === target.b.length;
+  const start = performance.now();
+  const dur = 280;
+  const step = (now: number) => {
+    const t = Math.min(1, (now - start) / dur);
+    const e = 1 - Math.pow(1 - t, 3);
+    const lerp = (x: number, y: number) => (Number.isFinite(x) && Number.isFinite(y) ? x + (y - x) * e : y);
+    stage.anim = {
+      acc: lerp(from.acc, target.acc),
+      lower: lerp(from.lower, target.lower),
+      a: sameShape ? target.a.map((v, i) => lerp(from.a[i], v)) : target.a,
+      b: sameShape ? target.b.map((v, i) => lerp(from.b[i], v)) : target.b,
+    };
+    stageDrawGauge();
+    stageDrawRidge();
+    if (t < 1) stage.animRaf = requestAnimationFrame(step);
+    else {
+      stage.anim = { ...target };
+      stageDrawGauge();
+      stageDrawRidge();
+    }
+  };
+  stage.animRaf = requestAnimationFrame(step);
+}
+// ── Canvas instruments ────────────────────────────────────────────────────
 
-function drawStage(): void {
-  const canvas = stageCanvas();
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+const STAGE_MONO = '"Geist Mono", "JetBrains Mono", "SF Mono", ui-monospace, monospace';
+
+function stagePrepareCanvas(canvas: HTMLCanvasElement, fallbackH: number): { ctx: CanvasRenderingContext2D; w: number; h: number } | null {
   const rect = canvas.getBoundingClientRect();
-  if (rect.width < 20 || rect.height < 20) return;
+  const w = Math.max(220, Math.round(rect.width || 620));
+  const h = Math.max(60, Math.round(rect.height || fallbackH));
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.floor(rect.width * dpr);
-  canvas.height = Math.floor(rect.height * dpr);
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const W = rect.width, H = rect.height;
-  const S = stageScale(W, H);
-  const O = stageOrigin(W, H);
-  const ink = cssToken('--text-0');
-  const ink2 = cssToken('--text-2');
-  const muted = cssToken('--text-3');
-  const border = cssToken('--border');
-  const paper = cssToken('--bg-0');
-  const cyan = cssToken('--cyan');
-  const yellow = cssToken('--yellow');
-  const red = cssToken('--red');
+  ctx.clearRect(0, 0, w, h);
+  return { ctx, w, h };
+}
 
-  ctx.fillStyle = paper;
-  ctx.fillRect(0, 0, W, H);
+function stageDrawGauge(): void {
+  const canvas = document.getElementById('asGauge') as HTMLCanvasElement | null;
+  if (!canvas) return;
+  const fit = stagePrepareCanvas(canvas, 86);
+  if (!fit) return;
+  const { ctx, w, h } = fit;
+  const ink = cssToken('--text-0') || '#141412';
+  const t3 = cssToken('--text-3') || '#a99e8b';
+  const border = cssToken('--border') || '#ddd5c6';
+  const red = cssToken('--red') || '#e11d48';
+  const yellow = cssToken('--yellow') || '#a16207';
+  const cyan = cssToken('--cyan') || '#0e7490';
+  const paper = cssToken('--bg-0') || '#fbf8f2';
 
-  // Fine instrument grid in σ units.
+  const x0 = 8;
+  const x1 = w - 8;
+  const y = Math.round(h * 0.6);
+  const X = (v: number) => x0 + Math.max(0, Math.min(1, v)) * (x1 - x0);
+
+  // Bands under the track: where the 95% lower bound falls decides the zones.
+  const zones: Array<[number, number, string, string]> = [
+    [0, 0.3, 'CONFUSABLE <30%', red],
+    [0.3, 0.55, 'FRAGILE 30–55%', yellow],
+    [0.55, 1, 'SEPARABLE ≥55%', cyan],
+  ];
+  ctx.font = `600 8px ${STAGE_MONO}`;
+  ctx.textBaseline = 'alphabetic';
+  for (const [a, b, label, color] of zones) {
+    const xa = X(a);
+    const xb = X(b);
+    ctx.globalAlpha = 0.14;
+    ctx.fillStyle = color;
+    ctx.fillRect(xa, y + 9, Math.max(1, xb - xa), 5);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = t3;
+    const lw = ctx.measureText(label).width;
+    ctx.textAlign = xb - xa > lw + 12 ? 'left' : 'center';
+    ctx.fillText(label, xb - xa > lw + 12 ? xa + 4 : (xa + xb) / 2, y + 27);
+  }
+
+  // 10% ticks and the baseline.
   ctx.strokeStyle = border;
   ctx.lineWidth = 1;
-  ctx.globalAlpha = 0.55;
-  for (let x = O.x % S; x < W; x += S) {
-    ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, 0); ctx.lineTo(Math.round(x) + .5, H); ctx.stroke();
-  }
-  for (let y = O.y % S; y < H; y += S) {
-    ctx.beginPath(); ctx.moveTo(0, Math.round(y) + .5); ctx.lineTo(W, Math.round(y) + .5); ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-
-  // Discrimination axis + decision boundary.
-  ctx.strokeStyle = ink;
-  ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(0, O.y + .5); ctx.lineTo(W, O.y + .5); ctx.stroke();
-  ctx.setLineDash([3, 4]);
-  ctx.strokeStyle = muted;
-  ctx.beginPath(); ctx.moveTo(O.x + .5, 0); ctx.lineTo(O.x + .5, H); ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.fillStyle = muted;
-  ctx.font = '8px "Geist Mono", monospace';
-  ctx.textBaseline = 'top';
-  ctx.fillText('DECISION BOUNDARY', O.x + 5, 10);
-
-  ctx.fillStyle = muted;
-  ctx.font = '8px "Geist Mono", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
-  for (let k = 1; k * S < Math.max(O.x, W - O.x); k++) {
-    for (const dir of [-1, 1]) {
-      const x = O.x + dir * k * S;
-      if (x < 20 || x > W - 20) continue;
-      ctx.fillText(`${k}σ`, x, O.y + 5);
-    }
-  }
-  ctx.textAlign = 'left';
-  ctx.fillText('HORIZONTAL · DISCRIMINATION (σ)', 14, 10);
-  ctx.fillText('VERTICAL · COMMON-MODE / NUISANCE (σ)', 14, 22);
-  ctx.fillStyle = ink2;
-  ctx.fillText('━━ measured   ─ spec-sheet   ··· curated estimate   ┄ unknown (excluded)', 14, H - 20);
-
-  const F = stageFisher();
-  const D = Math.sqrt(F);
-  const ax = O.x - (D / 2) * S;
-  const bx = O.x + (D / 2) * S;
-
-  // Overlap lens — confusion drawn as geometry, not asserted in a box.
-  if (D < 4 && (stage.a.trim() || stage.b.trim())) {
-    ctx.save();
+  for (let i = 0; i <= 10; i++) {
+    const x = X(i / 10);
+    const half = i % 5 === 0 ? 5 : 3;
     ctx.beginPath();
-    ctx.arc(ax, O.y, S, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.fillStyle = D < Math.SQRT2 ? 'rgba(225,29,72,0.12)' : 'rgba(161,98,7,0.12)';
+    ctx.moveTo(x, y - half);
+    ctx.lineTo(x, y + half);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(x0, y);
+  ctx.lineTo(x1, y);
+  ctx.stroke();
+
+  // Zone boundaries.
+  ctx.strokeStyle = t3;
+  for (const gx of [0.3, 0.55]) {
     ctx.beginPath();
-    ctx.arc(bx, O.y, S, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    ctx.moveTo(X(gx), y - 7);
+    ctx.lineTo(X(gx), y + 14);
+    ctx.stroke();
   }
 
-  // Subject clouds: 1σ solid, 2σ dashed.
-  const coincident = D < 0.6;
-  const drawCloud = (x: number, label: string, tag: string, warn: boolean, stack: number) => {
-    ctx.strokeStyle = warn ? red : cyan;
+  const acc = stage.anim.acc;
+  const lower = stage.anim.lower;
+  const verdict = stage.pairSub?.verdict ?? 'insufficient';
+  const vColor = verdict === 'separable' ? cyan : verdict === 'fragile' ? yellow : verdict === 'confusable' ? red : t3;
+
+  if (Number.isFinite(lower)) {
+    // Conservative bar: the 95% lower bound that has to clear the 55% gate.
+    ctx.strokeStyle = vColor;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    ctx.moveTo(x0, y);
+    ctx.lineTo(X(lower), y);
+    ctx.stroke();
     ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(x, O.y, S, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([3, 4]);
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(x, O.y, S * 2, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(X(lower), y - 7);
+    ctx.lineTo(X(lower), y + 7);
+    ctx.stroke();
+  }
+  if (Number.isFinite(acc)) {
+    // Observed held-out accuracy: ring above the track with a stem.
+    const xa = X(acc);
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = paper;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(xa, y - 12);
+    ctx.lineTo(xa, y - 6);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(xa, y - 17, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = ink;
-    ctx.font = '600 10px "Geist Mono", monospace';
+    ctx.font = `600 8px ${STAGE_MONO}`;
+    ctx.textAlign = xa > w - 52 ? 'right' : xa < 52 ? 'left' : 'center';
+    ctx.fillText(`observed ${Math.round(acc * 100)}%`, xa, y - 27);
+  }
+}
+
+function stageDrawRidge(): void {
+  const canvas = document.getElementById('asRidge') as HTMLCanvasElement | null;
+  if (!canvas) return;
+  const fit = stagePrepareCanvas(canvas, 118);
+  if (!fit) return;
+  const { ctx, w, h } = fit;
+  const a = stage.anim.a;
+  const b = stage.anim.b;
+  const ink = cssToken('--text-0') || '#141412';
+  const t3 = cssToken('--text-3') || '#a99e8b';
+  const border = cssToken('--border') || '#ddd5c6';
+  const cyan = cssToken('--cyan') || '#0e7490';
+  const red = cssToken('--red') || '#e11d48';
+  const paper = cssToken('--bg-0') || '#fbf8f2';
+
+  const centreMsg = (text: string): void => {
+    ctx.fillStyle = t3;
+    ctx.font = `500 10px ${STAGE_MONO}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(tag, x, O.y - S - 10 - stack * 13);
-    ctx.font = '11px "Geist", sans-serif';
-    ctx.fillStyle = ink2;
-    const short = label.length > 26 ? label.slice(0, 25) + '…' : label;
-    ctx.fillText(short || (tag === 'A' ? 'subject A' : 'subject B'), x, O.y + S + 14 + stack * 15);
+    ctx.fillText(text, w / 2, h / 2);
   };
-  drawCloud(ax, stage.a.trim(), 'A', F < 2, 0);
-  drawCloud(bx, stage.b.trim(), 'B', F < 2, coincident ? 1 : 0);
+  if (!stage.ridgeValid || !a.length || !b.length) {
+    centreMsg(stage.ridgeValid ? 'No recordings to project' : 'No usable feature on the included channels — nothing separates the rows');
+    return;
+  }
 
-  // The remaining gap to a usable verdict, drawn as a measured span.
-  if (stage.a.trim() && stage.b.trim() && stageScored().length && F < 9) {
-    const targetD = F < 2 ? Math.SQRT2 : 3;
-    const needed = targetD - D;
-    const from = O.x + (D / 2) * S + S;
-    const to = O.x + (targetD / 2) * S + S;
-    const y = O.y + S + (coincident ? 48 : 32);
-    ctx.strokeStyle = F < 2 ? red : yellow;
+  const left = 78;
+  const right = 14;
+  const top = 14;
+  const bottom = 18;
+  const plotW = Math.max(80, w - left - right);
+  const midY = top + (h - top - bottom) / 2;
+  const baseA = midY - 13;
+  const baseB = midY + 13;
+  const amp = Math.max(18, baseA - top - 8);
+
+  const all = [...a, ...b];
+  let lo = Math.min(...all);
+  let hi = Math.max(...all);
+  if (!(hi > lo)) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.12;
+  lo -= pad;
+  hi += pad;
+  const X = (v: number) => left + ((v - lo) / (hi - lo)) * plotW;
+
+  const mean = (v: number[]): number => v.reduce((s, x) => s + x, 0) / v.length;
+  const sd = (v: number[], m: number): number =>
+    (v.length > 1 ? Math.sqrt(v.reduce((s, x) => s + (x - m) ** 2, 0) / (v.length - 1)) : 0);
+  const ma = mean(a);
+  const mb = mean(b);
+  const sa = sd(a, ma);
+  const sb = sd(b, mb);
+  const pooled = Math.sqrt(
+    (Math.max(0, a.length - 1) * sa * sa + Math.max(0, b.length - 1) * sb * sb) / Math.max(1, a.length + b.length - 2),
+  );
+  const bw = Math.max((hi - lo) / 24, pooled * 0.5, 1e-9);
+
+  const density = (vals: number[], x: number): number => {
+    if (vals.length < 2) return 0;
+    let s = 0;
+    for (const v of vals) {
+      const z = (x - v) / bw;
+      s += Math.exp(-0.5 * z * z);
+    }
+    return s / (vals.length * bw * Math.sqrt(2 * Math.PI));
+  };
+
+  const N = 140;
+  const grid: number[] = [];
+  const da: number[] = [];
+  const db: number[] = [];
+  for (let i = 0; i <= N; i++) {
+    const xv = lo + (hi - lo) * (i / N);
+    grid.push(xv);
+    da.push(density(a, xv));
+    db.push(density(b, xv));
+  }
+  const peak = Math.max(...da, ...db, 1e-9);
+
+  const overlap: number[] = [];
+  for (let i = 0; i <= N; i++) {
+    if (a.length >= 2 && b.length >= 2 && da[i] / peak >= 0.08 && db[i] / peak >= 0.08) overlap.push(i);
+  }
+  if (overlap.length) {
+    const xa = X(grid[overlap[0]]);
+    const xb = X(grid[overlap[overlap.length - 1]]);
+    ctx.fillStyle = red;
+    ctx.globalAlpha = 0.07;
+    ctx.fillRect(xa, baseA, Math.max(2, xb - xa), baseB - baseA);
+    ctx.globalAlpha = 1;
+  }
+
+  const drawClass = (vals: number[], dens: number[], base: number, dir: -1 | 1, color: string, name: string): void => {
+    if (vals.length >= 2) {
+      ctx.beginPath();
+      for (let i = 0; i <= N; i++) {
+        const px = left + (i / N) * plotW;
+        const py = base + dir * (dens[i] / peak) * amp;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.globalAlpha = 0.1;
+      ctx.fillStyle = color;
+      ctx.lineTo(left + plotW, base);
+      ctx.lineTo(left, base);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let i = 0; i <= N; i++) {
+        const px = left + (i / N) * plotW;
+        const py = base + dir * (dens[i] / peak) * amp;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    ctx.strokeStyle = border;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(from, y - 4); ctx.lineTo(from, y + 4);
-    ctx.moveTo(from, y); ctx.lineTo(to, y);
-    ctx.moveTo(to, y - 4); ctx.lineTo(to, y + 4);
+    ctx.moveTo(left, base);
+    ctx.lineTo(left + plotW, base);
     ctx.stroke();
-    ctx.fillStyle = F < 2 ? red : yellow;
-    ctx.font = '9px "Geist Mono", monospace';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    ctx.fillText(`NEED +${needed.toFixed(1)}σ TO ${F < 2 ? 'SEPARABLE' : 'ROBUST'}`, (from + to) / 2, y + 6);
-  }
 
-  // Sensor vectors.
-  for (const v of stage.vectors) {
-    const g = stageVectorGeometry(v);
-    const tx = O.x + g.vx * S;
-    const ty = O.y - g.vy * S;
-    const hovered = stage.hoverId === v.id || stage.dragId === v.id;
-    ctx.save();
-    ctx.strokeStyle = v.tier === 'measured' ? cyan
-      : v.tier === 'unknown' ? muted : ink;
-    ctx.lineWidth = hovered ? 2.5 : 1.5;
-    if (v.tier === 'spec-sheet') ctx.setLineDash([7, 3]);
-    else if (v.tier === 'curated') ctx.setLineDash([2, 3]);
-    else if (v.tier === 'unknown') ctx.setLineDash([4, 5]);
-    ctx.globalAlpha = v.tier === 'unknown' ? 0.65 : 1;
-    ctx.beginPath(); ctx.moveTo(O.x, O.y); ctx.lineTo(tx, ty); ctx.stroke();
-    ctx.setLineDash([]);
-    // Handle
-    ctx.fillStyle = paper;
-    ctx.beginPath(); ctx.arc(tx, ty, hovered ? 7 : 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    if (v.tier === 'unknown') {
-      ctx.fillStyle = muted;
-      ctx.font = '600 9px "Geist Mono", monospace';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('?', tx, ty + .5);
+    // One dot per saved recording. Fixed offsets keep the jitter stable.
+    const jitter = [-5, 4, -2, 6, -4, 2, 0, 5, -3, 3];
+    vals.forEach((v, i) => {
+      const px = X(v);
+      const py = base + jitter[i % jitter.length] * 0.85;
+      ctx.beginPath();
+      ctx.arc(px, py, 3.1, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = paper;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    });
+    if (vals.length) {
+      const mx = X(mean(vals));
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(mx, base - 8);
+      ctx.lineTo(mx, base + 8);
+      ctx.stroke();
     }
-    // Label near tip
-    ctx.fillStyle = hovered ? ink : ink2;
-    ctx.font = `${hovered ? '600 ' : ''}9px "Geist Mono", monospace`;
-    ctx.textAlign = tx > W - 120 ? 'right' : 'left';
-    ctx.textBaseline = 'bottom';
-    const tierMark = v.tier === 'measured' ? 'M' : v.tier === 'spec-sheet' ? 'S'
-      : v.tier === 'curated' ? 'E' : '?';
-    const delta = g.scored ? `Δ${g.vx >= 0 ? '+' : ''}${g.vx.toFixed(1)}σ` : 'unscored';
-    const name = v.name.length > 22 ? v.name.slice(0, 21) + '…' : v.name;
-    ctx.fillText(`${tierMark} ${name} · ${delta}`, tx + (tx > W - 120 ? -10 : 10), ty - 7);
-    ctx.restore();
-  }
+    ctx.fillStyle = color;
+    ctx.font = `600 9px ${STAGE_MONO}`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    const maxChars = Math.max(4, Math.floor((left - 10) / 5.4));
+    const label = name.length > maxChars ? `${name.slice(0, maxChars - 1)}…` : name;
+    ctx.fillText(label, left - 8, base);
+  };
 
-  // Empty stage guidance — spatial, no boxes.
-  if (!stage.vectors.length) {
-    ctx.fillStyle = ink;
-    ctx.font = '600 11px "Geist Mono", monospace';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('NO DECLARED RESPONSE', O.x, O.y - 58);
-    ctx.fillStyle = ink2;
-    ctx.font = '10px "Geist", sans-serif';
-    ctx.fillText('Nothing is inferred from a name. Declare a vector, import a driver spec,', O.x, O.y - 38);
-    ctx.fillText('or record alternating sessions of these two subjects.', O.x, O.y - 22);
-    ctx.fillStyle = muted;
-    ctx.font = '9px "Geist Mono", monospace';
-    ctx.fillText('DOUBLE-CLICK STAGE OR PRESS + DECLARE VECTOR', O.x, O.y + 54);
-  }
+  const nameA = stage.cardA ? titleCase(stage.cardA.substance) : 'A';
+  const nameB = stage.cardB ? titleCase(stage.cardB.substance) : 'B';
+  drawClass(a, da, baseA, -1, ink, nameA);
+  drawClass(b, db, baseB, 1, cyan, nameB);
 
-  // Hover telemetry line (inline ink, no card).
-  if (hoveredVector() && stageHoverPixel) {
-    const v = hoveredVector()!;
-    const g = stageVectorGeometry(v);
-    ctx.fillStyle = paper;
-    ctx.fillRect(14, H - 44, Math.min(W - 28, 620), 18);
-    ctx.fillStyle = ink;
-    ctx.font = '9px "Geist Mono", monospace';
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    const text = `${v.name.toUpperCase()} · ${v.tier.toUpperCase()} · A=${v.a.toFixed(2)} B=${v.b.toFixed(2)} · σ=${v.noise ?? 'unknown'} · ${g.scored ? `Δ${g.vx.toFixed(2)}σ` : 'not scored'} · drag to steer · Del to remove`;
-    ctx.fillText(text.slice(0, 110), 18, H - 35);
+  if (overlap.length >= 3) {
+    const cx = (X(grid[overlap[0]]) + X(grid[overlap[overlap.length - 1]])) / 2;
+    ctx.fillStyle = red;
+    ctx.font = `600 7.5px ${STAGE_MONO}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('OVERLAP', cx, midY);
+  } else if (a.length >= 2 && b.length >= 2) {
+    ctx.fillStyle = t3;
+    ctx.font = `600 7.5px ${STAGE_MONO}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('no overlap', (X(ma) + X(mb)) / 2, midY);
   }
 }
+// ── Marker coverage & plan mode ─────────────────────────────────────────
 
-function hoveredVector(): StageVector | null {
-  return stage.vectors.find(v => v.id === stage.hoverId) || null;
+function stageMarkerBlock(channels: string[], parsed: ReturnType<typeof matchMarkers>): string {
+  if (!parsed.matched.length && !parsed.unknown.length) {
+    return `<p>Nothing declared. An array responds to <b>volatile chemistry</b> — if the two subjects share the same volatile profile (the same substance at different strength, the same liquid in different bottles), no gas array separates them. Name the marker compounds above; unknown stays unknown.</p>`;
+  }
+  const parts: string[] = [];
+  for (const cov of coverage(channels, parsed.matched)) {
+    const m = cov.marker;
+    const status = cov.coveredBy.length
+      ? `<span class="as-principle-status have">covered by name · ${esc(cov.coveredBy.join(', '))}</span>`
+      : `<span class="as-principle-status gap">${channels.length ? 'no channel matches by name' : 'no array yet'}</span>`;
+    const opts = cov.coveredBy.length
+      ? `<div class="as-principle-opt">Verify on your own sample before relying on it. <span class="as-cost">name match only, unverified</span></div>`
+      : m.options.map(o => `<div class="as-principle-opt"><b>${esc(o.principle)}</b> · ${esc(o.example)} <span class="as-cost">${o.cost}</span><br>${esc(o.note)}</div>`).join('');
+    parts.push(`<div class="as-principle"><div class="as-principle-head"><span class="as-principle-name">${esc(m.label)}</span>${status}</div>${opts}</div>`);
+  }
+  if (parsed.unknown.length) {
+    parts.push(`<div class="as-unmapped"><b>Unmapped:</b> ${parsed.unknown.map(u => `“${esc(u)}”`).join(', ')} — no sensing principle inferred. Find which volatile carries this difference first.</div>`);
+  }
+  parts.push(`<div class="as-honest">Principles are curated guidance, not a measurement; ${channels.length ? 'coverage is a channel-name heuristic' : 'a listed sensor still has to respond to your sample'}.</div>`);
+  return parts.join('');
 }
 
-function stageHitTest(x: number, y: number): StageVector | null {
-  const canvas = stageCanvas();
-  if (!canvas) return null;
-  const rect = canvas.getBoundingClientRect();
-  const S = stageScale(rect.width, rect.height);
-  const O = stageOrigin(rect.width, rect.height);
-  let best: StageVector | null = null;
-  let bestD = 14;
-  for (const v of stage.vectors) {
-    const g = stageVectorGeometry(v);
-    const tx = O.x + g.vx * S, ty = O.y - g.vy * S;
-    const d = Math.hypot(x - tx, y - ty);
-    if (d < bestD) { bestD = d; best = v; }
+function stagePaintPlan(): void {
+  const plan = document.getElementById('asPlan');
+  if (!plan) return;
+  const a = stage.a.trim();
+  const b = stage.b.trim();
+  if (stage.mode === 'idle') {
+    plan.innerHTML = `
+      <div class="as-plan-lead">NO CONTRAST YET</div>
+      <div class="as-plan-step" style="border-bottom:0">
+        <div class="as-plan-num">?</div>
+        <div class="as-plan-body">
+          <p>Name <b>two things that must be told apart</b> — a food, a gas, a batch, a condition. The library suggests what you have recorded; anything else starts a protocol.</p>
+          <p class="as-mono">If both subjects are already in your library, the real leave-one-recording-out evidence runs here immediately.</p>
+        </div>
+      </div>`;
+    return;
   }
-  return best;
+  if (stage.mode === 'loading') {
+    plan.innerHTML = `
+      <div class="as-plan-lead">READING REPLICATES…</div>
+      <div class="as-plan-step" style="border-bottom:0">
+        <div class="as-plan-num">…</div>
+        <div class="as-plan-body"><p>Comparing saved recordings for <b>${esc(a)}</b> and <b>${esc(b)}</b> on a shared array.</p></div>
+      </div>`;
+    return;
+  }
+
+  const cardA = stage.cardA;
+  const cardB = stage.cardB;
+  const repA = stage.repsA;
+  const repB = stage.repsB;
+  const fx = minimalGateFixture();
+  const arrays = stage.arrays;
+  const planChannels = arrays[0]?.channels ?? [];
+  const markers = matchMarkers(stage.markers);
+
+  // 1 — what differs
+  const step1 = `<div class="as-plan-step"><div class="as-plan-num">1</div><div>
+    <div class="as-plan-t">What differs</div>
+    <div class="as-plan-body">${stageMarkerBlock(planChannels, markers)}</div>
+  </div></div>`;
+
+  // 2 — array
+  let arrayBody = '';
+  if (!stage.arraysLoaded) {
+    arrayBody = `<p class="as-mono">Reading arrays in your library…</p>`;
+  } else if (arrays.length) {
+    arrayBody = arrays.slice(0, 3).map((arr, i) => `<p><b>${esc(arr.channels.join(' · '))}</b> <span class="as-mono">— ${arr.channels.length} channels</span></p>`).join('');
+    arrayBody += `<p class="as-honest">Record both subjects on ONE of these arrays. Recordings from different arrays are never blended.</p>`;
+  } else {
+    arrayBody = `<p>No array has been recorded yet. <b>Import a public corpus</b> or connect a rig to see channel names here; the protocol below works with any array whose channels target the difference.</p>`;
+  }
+  const step2 = `<div class="as-plan-step"><div class="as-plan-num">2</div><div>
+    <div class="as-plan-t">Array</div>
+    <div class="as-plan-body">${arrayBody}</div>
+  </div></div>`;
+
+  // 3 — fixture
+  let fixtureLead = '';
+  const recCount = (c: SmellCardData): number => c.records.filter(r => !!r.file_id).length;
+  if (stage.planReason === 'different-array' && cardA && cardB && repA && repB) {
+    fixtureLead = `<p><b>${esc(cardA.substance)}</b> is recorded on <span class="as-mono">${esc(repA.channels.join(' · '))}</span>; <b>${esc(cardB.substance)}</b> on <span class="as-mono">${esc(repB.channels.join(' · '))}</span>. Arrays are never blended — re-record both on one array.</p>`;
+  } else if (stage.planReason === 'empty') {
+    fixtureLead = `<p>These name the same subject. Enter two different things to compare.</p>`;
+  } else if (cardA && !cardB) {
+    fixtureLead = `<p><b>${esc(cardA.substance)}</b> has ${recCount(cardA)} recording${recCount(cardA) === 1 ? '' : 's'} in the library; <b>${esc(b)}</b> has nothing recorded. Record <b>${esc(b)}</b> on the same array as ${esc(cardA.substance)}.</p>`;
+  } else if (!cardA && cardB) {
+    fixtureLead = `<p><b>${esc(cardB.substance)}</b> has ${recCount(cardB)} recording${recCount(cardB) === 1 ? '' : 's'} in the library; <b>${esc(a)}</b> has nothing recorded. Record <b>${esc(a)}</b> on the same array as ${esc(cardB.substance)}.</p>`;
+  } else if (cardA && cardB && stage.planReason === 'need-replicates') {
+    fixtureLead = `<p>No usable shared-array recordings yet: <b>${esc(cardA.substance)}</b> has ${recCount(cardA)}, <b>${esc(cardB.substance)}</b> has ${recCount(cardB)}.</p>`;
+  } else {
+    fixtureLead = `<p>Neither subject is recorded yet. The fixture below is what makes the question answerable.</p>`;
+  }
+  const seq = `<div class="as-seq">${Array.from({ length: fx.perClass * 2 }, (_, i) =>
+    `<span class="${i % 2 ? 'b' : 'a'}">${i % 2 ? 'B' : 'A'}</span>`).join('')}</div>`;
+  const fixtureBody = `${fixtureLead}
+    <p>Record at least <b>${fx.perClass} sessions per subject</b> (${fx.total} total) on one array, alternating so drift cannot masquerade as a class:</p>
+    ${seq}
+    <p>Baseline before each, same preparation, same exposure time and room. <b>${fx.perClass} per class is the floor:</b> ${fx.total}/${fx.total} held-out correct gives a 95% lower bound of ${stagePct(fx.lower)} (gate 55%) and a shuffle floor p = ${fx.permutationFloor.toFixed(3)} (gate 0.05). Two per class cannot pass — 4/4 is still only a ${stagePct(wilsonLower95(4, 4))} lower bound and p ≥ 0.143.</p>`;
+  const step3 = `<div class="as-plan-step"><div class="as-plan-num">3</div><div>
+    <div class="as-plan-t">Fixture</div>
+    <div class="as-plan-body">${fixtureBody}</div>
+  </div></div>`;
+
+  // 4 — gate
+  const gateBody = `<p><b>Pass = SEPARABLE</b> in Separability: 95% Wilson lower bound ≥ 55%, best channel margin ≥ 1.2σ, label-shuffle p ≤ 0.05 — computed leave-one-recording-out on saved replicates.</p>
+    <p>If it fails, the channel anatomy on the result shows whether to record more (margin present, uncertainty too wide) or change the array or preparation (no channel responds).</p>`;
+  const step4 = `<div class="as-plan-step"><div class="as-plan-num">4</div><div>
+    <div class="as-plan-t">Gate</div>
+    <div class="as-plan-body">${gateBody}</div>
+  </div></div>`;
+
+  const dataLink = !sessions.length
+    ? `<div class="as-plan-actions"><button class="as-link quiet" type="button" data-as-datasets>Get a public corpus →</button></div>`
+    : '';
+  plan.innerHTML = `<div class="as-plan-lead">NO EVIDENCE YET · PROTOCOL</div>${step1}${step2}${step3}${step4}${dataLink}`;
 }
+// ── Move column & footer ─────────────────────────────────────────────────
 
-function renderStage(): void {
-  const a = stage.a.trim(), b = stage.b.trim();
-  const scored = stageScored();
-  const F = stageFisher();
-  const D = Math.sqrt(F);
-  const plan = stagePlan(Math.min(...scored.map(v => v.sessions), 999));
-  const status = document.getElementById('csStatus');
-  const sep = document.getElementById('csSep');
-  const verdict = document.getElementById('csVerdict');
-  const move = document.getElementById('csMove');
-  const tiers = document.getElementById('csTiers');
+function stagePaintMove(): void {
+  const move = document.getElementById('asMove');
+  if (!move) return;
+  const blocks: string[] = [];
+  const pair = stage.pairSub;
+  const full = stage.pair;
 
-  const hasMeasured = scored.some(v => v.tier === 'measured');
-  const hasEstimated = scored.some(v => v.tier === 'curated');
-  const hasUnknown = stage.vectors.some(v => v.tier === 'unknown' || v.noise === null);
-  const pairReady = !!a && !!b && a.toLowerCase() !== b.toLowerCase();
+  if (stage.mode === 'evidence' && full && pair) {
+    const accInfo = stageAccOf(pair);
+    const acc = accInfo.acc;
+    const k = Number.isFinite(acc) ? Math.round(acc * pair.nEval) : NaN;
+    const lower = Number.isFinite(k) && pair.nEval > 0 ? wilsonLower95(k, pair.nEval) : NaN;
+    const best = pair.best;
+    const bestD = best && Number.isFinite(best.d) ? best.d : NaN;
+    const pVal = Number.isFinite(pair.pValue) ? pair.pValue : NaN;
+    const removed = full.channels.map(c => c.channel).filter(ch => stage.excluded.has(ch));
+    const excludedNote = removed.length ? ` Testing without ${removed.join(', ')}.` : '';
 
-  if (status) {
-    status.textContent = !pairReady ? 'name a contrast'
-      : !scored.length ? 'prior · no response'
-        : hasMeasured ? 'measured'
-          : hasEstimated ? 'feasibility prior'
-            : 'spec-sheet';
-  }
-  if (sep) {
-    sep.textContent = scored.length ? `${D.toFixed(2)}σ` : '—';
-    sep.className = 'cs-cell-v' + (F >= 2 ? ' ok' : scored.length ? ' bad' : '');
-  }
-  if (verdict) {
-    const v = !pairReady ? '—' : !scored.length ? 'unknown'
-      : F >= 9 ? 'separate' : F >= 2 ? 'fragile' : 'confusable';
-    verdict.textContent = v + (hasEstimated && v !== '—' ? ' · est' : '');
-    verdict.className = 'cs-cell-v' + (F >= 9 ? ' ok' : F >= 2 && scored.length ? ' warn' : scored.length ? ' bad' : '');
-  }
-  if (move) {
-    let text = '';
-    if (!pairReady) {
-      text = 'Name two things to tell apart. They can be anything — samples, batches, concentrations, conditions.';
-    } else if (!scored.length) {
-      text = stage.measuredFor.startsWith(`${a}\u0000${b}`) && stage.measuredFor.endsWith(' · 0 channels')
-        ? 'No shared channels in matching recordings. Import a spec, declare a vector, or record both subjects on the same array.'
-        : 'Record alternating sessions of these two subjects, import a driver spec (JSON/CSV), or declare a vector on the stage.';
-    } else if (F < 2) {
-      text = plan.residual[0]?.recommendedFix || 'Confusable: add a channel whose response differs between A and B. Vertical vectors only track common drift.';
-    } else if (F < 9) {
-      text = `Fragile at ${D.toFixed(2)}σ. Run ≥4 alternating sessions on the same array and check held-out margin — drift can close this gap.`;
+    // NOW — the single next action, derived from the actual numbers.
+    let lead = '';
+    let body = '';
+    if (pair.verdict === 'separable') {
+      lead = 'Hold the line.';
+      body = `The gate is met on saved replicates (95% lower ${stagePct(lower)}). Before trusting a new sample, validate on a fresh session on this array — baseline, exposure time, temperature and preparation held steady.${excludedNote}`;
+    } else if (pair.verdict === 'fragile') {
+      const need = Number.isFinite(acc) ? trialsToReachLower(acc, pair.nEval) : null;
+      if (!need) {
+        lead = 'More replicates will not clear the gate.';
+        body = `At ${stagePct(acc)} left-out accuracy the 95% lower bound stays below 55% however many runs you add. The gap has to widen first — change the preparation or exposure, or add a channel that responds to what differs.${excludedNote}`;
+      } else if (need.extra === 0) {
+        lead = 'The gate is failing on more than sample size.';
+        body = Number.isFinite(bestD) && bestD < 1.2
+          ? `The 95% lower bound already clears 55%, but the best channel (${best ? `${best.channel}, ` : ''}${Number.isFinite(bestD) ? `${bestD.toFixed(1)}σ` : 'n/a'}) is under the 1.2σ gate. Widen the margin or add a channel tuned to the difference.${excludedNote}`
+          : `The 95% lower bound already clears 55%, but the label-shuffle p-value is ${Number.isFinite(pVal) ? pVal.toFixed(3) : 'n/a'} against 0.05. More independent replicates after fixing the channel set — not more feature search — is what settles this.${excludedNote}`;
+      } else {
+        const per = Math.ceil(need.extra / 2);
+        lead = `Add about ${need.extra} more held-out recording${need.extra === 1 ? '' : 's'}.`;
+        body = `At ${stagePct(acc)} left-out accuracy, ~${per} more session${per === 1 ? '' : 's'} per subject (alternating A/B) would lift the 95% lower bound to ${stagePct(need.lower)} — if the separation holds. Then re-run Separability.${excludedNote}`;
+      }
+    } else if (pair.verdict === 'confusable') {
+      lead = 'More replicates will not fix this.';
+      body = `At ${stagePct(acc)} left-out accuracy${Number.isFinite(bestD) ? ` and a best channel margin of ${bestD.toFixed(1)}σ${best ? ` (${best.channel})` : ''}` : ''}, adding runs cannot lift the 95% lower bound past 55%. Widen the gap in the world — preparation, exposure, or a channel that responds to what differs.${excludedNote}`;
     } else {
-      text = `Separable at ${D.toFixed(2)}σ on ${scored.length} declared channel${scored.length === 1 ? '' : 's'}. Verify with held-out sessions before trusting it.`;
+      lead = 'No verdict yet.';
+      body = `Each subject needs at least two usable recordings on the same array (${pair.nA} vs ${pair.nB} here). ${minimalGateFixture().perClass} per class is the floor for the gate to be reachable.${excludedNote}`;
     }
-    if (hasMeasured && scored.length) {
-      const minS = Math.min(...scored.map(v => v.sessions));
-      if (minS < 4) text += ' Single-session estimate — never a leave-one-out number.';
+    blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Now</div><div class="as-mv-lead">${esc(lead)}</div><div class="as-mv-body">${esc(body)}</div></div>`);
+
+    // WHY — the app's own explanation of what the numbers say.
+    blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Why</div><div class="as-mv-why">${esc(pair.lever)}</div></div>`);
+
+    // CHANNELS — what carries the decision and what is dead weight.
+    const active = pair.channels
+      .filter(c => Number.isFinite(c.d) && !(c.silentA && c.silentB))
+      .sort((x, y) => y.d - x.d);
+    const silent = full.channels.filter(c => c.silentA && c.silentB).map(c => c.channel);
+    const low = active.filter(c => c.d < 1.2 && !removed.includes(c.channel)).slice(0, 3);
+    let chHtml = '';
+    if (active.length) {
+      const top = active.slice(0, 2).map(c => `<b>${esc(c.channel)}</b> (${c.d.toFixed(1)}σ, ${esc(c.feature || 'settled')})`).join(' and ');
+      chHtml += `<div class="as-mv-body">Carried by ${top}.</div>`;
+      if (active.length > 2) chHtml += `<div class="as-mv-body">Then ${active.slice(2, 4).map(c => `${esc(c.channel)} ${c.d.toFixed(1)}σ`).join(', ')}.</div>`;
+    } else {
+      chHtml += `<div class="as-mv-body">No included channel separates this pair.</div>`;
     }
-    move.textContent = text;
+    if (silent.length) {
+      chHtml += `<div class="as-mv-body"><b>${esc(silent.join(', '))}</b> ${silent.length === 1 ? 'is' : 'are'} flat on both — dead weight for this decision.</div>`;
+    }
+    if (low.length) {
+      chHtml += `<div class="as-mv-body">Under the 1.2σ gate: ${low.map(c => `${esc(c.channel)} ${c.d.toFixed(1)}σ`).join(', ')}.</div>`;
+    }
+    if (removed.length) {
+      chHtml += `<div class="as-mv-actions"><button class="as-link quiet" type="button" data-as-reset>Reset channels</button></div>`;
+    }
+    blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Channels</div>${chHtml}</div>`);
+
+    // SENSING GAP — markers mapped against the channels actually in the test.
+    const keptChannels = full.channels.map(c => c.channel).filter(ch => !stage.excluded.has(ch));
+    const markers = matchMarkers(stage.markers);
+    const gapHtml = markers.matched.length || markers.unknown.length
+      ? stageMarkerBlock(keptChannels, markers)
+      : `<div class="as-mv-empty">Name what differs chemically in <b>WHAT DIFFERS?</b> above to check whether the included channels target it. No marker → no recommendation.</div>`;
+    blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Sensing gap</div>${gapHtml}</div>`);
+  } else if (stage.mode === 'evidence') {
+    blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Now</div><div class="as-mv-lead">No channels included.</div><div class="as-mv-body">Every channel is dropped from the test. Click one in the channel list to put it back.</div></div>`);
+  } else {
+    let lead = '';
+    let body = '';
+    if (stage.mode === 'loading') {
+      lead = 'Reading replicates…';
+      body = 'Comparing saved recordings on a shared array.';
+    } else if (stage.mode === 'idle') {
+      lead = 'Name a contrast.';
+      body = 'Two subjects — or one subject and a comparison. Measured evidence appears when recordings exist; an executable protocol appears when they do not.';
+    } else if (stage.planReason === 'different-array') {
+      lead = 'Record both on one array.';
+      body = 'They were recorded on different arrays, and arrays are never blended.';
+    } else if (stage.planReason === 'empty') {
+      lead = 'Those are the same subject.';
+      body = 'Type two different things to tell apart.';
+    } else {
+      lead = 'No recordings to judge yet.';
+      body = `Run the fixture in the plan — ${minimalGateFixture().perClass} sessions per subject on one array is what makes the question answerable.`;
+    }
+    blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Now</div><div class="as-mv-lead">${esc(lead)}</div><div class="as-mv-body">${esc(body)}</div></div>`);
+    if (stage.mode === 'plan' && !stage.markers.trim()) {
+      blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Sensing gap</div><div class="as-mv-empty">Name what differs chemically in <b>WHAT DIFFERS?</b> above. No marker → no recommendation.</div></div>`);
+    }
   }
-  if (tiers) {
-    const count = (t: StageTier) => stage.vectors.filter(v => v.tier === t).length;
-    tiers.textContent = `${stage.measuredFor && stage.measuredFor.startsWith(`${a}\u0000${b}`) ? stage.measuredFor.split(' · ').slice(2).join(' · ') + ' · ' : ''}measured ${count('measured')} · spec ${count('spec-sheet')} · estimate ${count('curated')} · unknown ${count('unknown')}${hasUnknown && scored.length ? ' · unscored vectors excluded' : ''}${stage.assumption.trim() ? ` · physics: ${stage.assumption.trim()}` : ' · physics: unknown'}`;
+
+  // ACTIONS
+  const actions: string[] = [];
+  if (stage.mode === 'evidence' && stage.cardA && stage.cardB && stage.cardA.key !== stage.cardB.key) {
+    actions.push(`<button class="as-link" type="button" data-as-sep>Open in Separability →</button>`);
   }
-  drawStage();
+  const canSave = stage.mode === 'evidence'
+    || stage.planReason === 'not-recorded' || stage.planReason === 'different-array';
+  if (canSave) {
+    actions.push(`<button class="as-link quiet" type="button" data-as-save>Save brief</button>`);
+    actions.push(`<button class="as-link quiet" type="button" data-as-copy>Copy summary</button>`);
+  }
+  if (actions.length) {
+    blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Actions</div><div class="as-mv-actions" style="margin-top:0">${actions.join('')}</div></div>`);
+  }
+
+  // SAVED BRIEFS
+  const saved = loadStageBriefs();
+  const rows = saved.map(b => {
+    const arm = stage.deleteArm === b.id;
+    const verdictLabel = b.verdict === 'plan' ? 'plan' : SEP_VERDICT_LABEL[b.verdict];
+    return `<div class="as-brief-row">
+      <button type="button" class="as-brief-open" data-as-open="${esc(b.id)}" title="Reopen this brief"><span class="as-brief-name">${esc(b.name)}</span><span class="as-brief-v ${b.verdict === 'plan' ? '' : b.verdict}">${esc(verdictLabel)}</span></button>
+      <button type="button" class="as-brief-del" data-as-del="${esc(b.id)}" title="Delete this brief">${arm ? 'delete?' : '×'}</button>
+    </div>`;
+  }).join('');
+  blocks.push(`<div class="as-mv-block"><div class="as-mv-k">Saved briefs${saved.length ? ` · ${saved.length}` : ''}</div>${saved.length ? rows : `<div class="as-mv-empty">None yet. A brief stores the contrast, markers, channel test and verdict snapshot on this machine.</div>`}</div>`);
+
+  move.innerHTML = blocks.join('');
 }
 
-// ── Wiring ────────────────────────────────────────────────────────────────
+function stagePaintFoot(): void {
+  const foot = document.getElementById('asFoot');
+  if (!foot) return;
+  const repA = stage.repsA;
+  const full = stage.pair;
+  const parts: string[] = [];
+  if (stage.mode === 'evidence' && repA && full) {
+    const dropped = repA.channels.filter(ch => stage.excluded.has(ch));
+    parts.push(`<span class="as-foot-array">ARRAY <b>${esc(repA.channels.join(' · '))}</b></span>`);
+    parts.push(`<span>TESTING <b>${repA.channels.length - dropped.length}/${repA.channels.length} channels</b>${dropped.length ? ` · ${esc(dropped.join(', '))} dropped` : ''}</span>`);
+    parts.push(`<span>METHOD <b>leave-one-out · shuffle p · Wilson 95% lower</b></span>`);
+    parts.push(`<span>TESTED <b>${full.nA} vs ${full.nB} recordings</b></span>`);
+  } else if (stage.arrays.length) {
+    parts.push(`<span class="as-foot-array">ARRAY IN LIBRARY <b>${esc(stage.arrays[0].channels.join(' · '))}</b></span>`);
+    parts.push(`<span>NO EVIDENCE YET <b>protocol mode</b></span>`);
+  } else {
+    parts.push(`<span>NO RECORDINGS <b>protocol mode</b></span>`);
+  }
+  parts.push(`<span>LOCAL <b>stays on this machine</b></span>`);
+  foot.innerHTML = parts.join('');
+}
+// ── Saved briefs, summary, wiring ────────────────────────────────────────
 
-let stageWired = false;
+function loadStageBriefs(): StageBrief[] {
+  try {
+    const raw = localStorage.getItem(STAGE_BRIEF_KEY);
+    if (!raw) return [];
+    const arr: unknown = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr.filter((b): b is StageBrief =>
+      !!b && typeof b === 'object' && typeof (b as StageBrief).a === 'string'
+      && typeof (b as StageBrief).b === 'string' && typeof (b as StageBrief).id === 'string');
+  } catch {
+    return [];
+  }
+}
+
+function persistStageBriefs(list: StageBrief[]): void {
+  try {
+    localStorage.setItem(STAGE_BRIEF_KEY, JSON.stringify(list.slice(0, 40)));
+  } catch {
+    showToast('Could not save the brief on this machine.');
+  }
+}
+
+function stageCurrentBrief(): StageBrief {
+  const a = stage.a.trim();
+  const b = stage.b.trim();
+  const pair = stage.mode === 'evidence' ? stage.pairSub : null;
+  const full = stage.pair;
+  const accInfo = pair ? stageAccOf(pair) : null;
+  const verdict: StageBrief['verdict'] = pair ? pair.verdict : 'plan';
+  return {
+    id: `sb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+    name: `${a || 'A'} ↔ ${b || 'B'}`,
+    a, b,
+    markers: stage.markers.trim(),
+    excluded: [...stage.excluded],
+    verdict,
+    acc: accInfo && Number.isFinite(accInfo.acc) ? accInfo.acc : null,
+    nEval: pair?.nEval ?? 0,
+    pValue: pair && Number.isFinite(pair.pValue) ? pair.pValue : null,
+    bestD: pair?.best && Number.isFinite(pair.best.d) ? pair.best.d : null,
+    nA: pair?.nA ?? 0,
+    nB: pair?.nB ?? 0,
+    channels: full ? full.channels.map(c => c.channel) : (stage.repsA?.channels ?? []),
+    savedAt: Date.now(),
+  };
+}
+
+function stageSaveBrief(): void {
+  const brief = stageCurrentBrief();
+  if (!brief.a || !brief.b) {
+    showToast('Name two subjects before saving a brief.');
+    return;
+  }
+  const list = loadStageBriefs();
+  const idx = list.findIndex(x => x.name === brief.name && JSON.stringify(x.excluded) === JSON.stringify(brief.excluded));
+  if (idx >= 0) {
+    brief.id = list[idx].id;
+    list.splice(idx, 1, brief);
+  } else {
+    list.unshift(brief);
+  }
+  persistStageBriefs(list);
+  stage.deleteArm = '';
+  stagePaintMove();
+  showToast('Brief saved on this machine.');
+}
+
+function stageSummaryText(): string {
+  const b = stageCurrentBrief();
+  const pair = stage.mode === 'evidence' ? stage.pairSub : null;
+  const full = stage.pair;
+  const lines: string[] = [
+    `OSMOGRAPH ARRAY BRIEF — ${new Date(b.savedAt).toLocaleString()}`,
+    `Contrast: ${b.a} ↔ ${b.b}`,
+    `Differs: ${b.markers || 'unknown / not declared'}`,
+    '',
+  ];
+  if (pair) {
+    const accInfo = stageAccOf(pair);
+    const lower = Number.isFinite(accInfo.acc) ? wilsonLower95(Math.round(accInfo.acc * pair.nEval), pair.nEval) : NaN;
+    const subset = full && pair.channels.length < full.channels.length ? ` (${pair.channels.length}/${full.channels.length} channels)` : '';
+    lines.push(`Verdict: ${SEP_VERDICT_LABEL[pair.verdict].toUpperCase()}${subset}`);
+    if (Number.isFinite(accInfo.acc)) {
+      lines.push(`Held-out: ${Math.round(accInfo.acc * pair.nEval)}/${pair.nEval} correct${accInfo.view !== 'together' ? ` (${accInfo.view} view)` : ''} · 95% Wilson lower ${stagePct(lower)}${Number.isFinite(pair.pValue) ? ` · shuffle p ${pair.pValue.toFixed(3)}` : ''}`);
+    }
+    lines.push(`Recordings: ${pair.nA} vs ${pair.nB} on ${pair.channels.map(c => c.channel).join(' · ')}`);
+    if (pair.best && Number.isFinite(pair.best.d)) {
+      lines.push(`Best channel: ${pair.best.channel} ${pair.best.d.toFixed(1)}σ (${pair.best.feature})`);
+    }
+    lines.push('Gate: 95% lower ≥ 55% · best channel ≥ 1.2σ · shuffle p ≤ 0.05 (leave-one-recording-out)');
+  } else {
+    const fx = minimalGateFixture();
+    lines.push('Verdict: NO EVIDENCE YET — protocol mode');
+    lines.push(`Protocol: record ≥${fx.perClass} sessions per subject (${fx.total} total) on one array, alternating A/B; baseline each; same preparation, exposure and room.`);
+    lines.push('Gate: 95% lower ≥ 55% · best channel ≥ 1.2σ · shuffle p ≤ 0.05.');
+  }
+  const markers = matchMarkers(b.markers);
+  if (markers.matched.length) {
+    const channels = pair ? pair.channels.map(c => c.channel) : (stage.arrays[0]?.channels ?? []);
+    lines.push('');
+    for (const c of coverage(channels, markers.matched)) {
+      lines.push(`Marker ${c.marker.label}: ${c.coveredBy.length
+        ? `covered by name (${c.coveredBy.join(', ')}) — unverified`
+        : `no matching channel; consider ${c.marker.options.map(o => `${o.principle} (${o.example}, ${o.cost})`).join(' / ')}`}`);
+    }
+  }
+  if (markers.unknown.length) lines.push(`Unmapped: ${markers.unknown.join(', ')}`);
+  lines.push('', 'Sensing principles are curated guidance, not measurements. Library stays local.');
+  return lines.join('\n');
+}
+
+async function stageCopySummary(): Promise<void> {
+  const text = stageSummaryText();
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('Brief summary copied.');
+  } catch {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      showToast('Brief summary copied.');
+    } catch {
+      showToast('Could not copy on this system.');
+    }
+  }
+}
+
+function stageBind(): void {
+  if (stage.wired) return;
+  stage.wired = true;
+  const aEl = document.getElementById('asA') as HTMLInputElement | null;
+  const bEl = document.getElementById('asB') as HTMLInputElement | null;
+  const mEl = document.getElementById('asDiff') as HTMLInputElement | null;
+  const lib = document.getElementById('asLibraryList');
+  const markList = document.getElementById('asMarkerList');
+  if (lib) lib.innerHTML = smellCards.map(c => `<option value="${esc(c.substance)}"></option>`).join('');
+  if (markList) markList.innerHTML = MARKER_SUGGESTIONS.map(s => `<option value="${esc(s)}"></option>`).join('');
+
+  const pairKey = (): string => `${stage.a.trim()}\u0000${stage.b.trim()}`;
+  const syncFromInputs = (immediate: boolean): void => {
+    if (aEl) stage.a = aEl.value;
+    if (bEl) stage.b = bEl.value;
+    const pk = pairKey();
+    if (pk !== stage.lastPairKey) {
+      stage.excluded.clear();
+      stage.lastPairKey = pk;
+    }
+    window.clearTimeout(stage.debounce);
+    stage.debounce = window.setTimeout(() => { void runStage(); }, immediate ? 0 : 180);
+  };
+  aEl?.addEventListener('input', () => syncFromInputs(false));
+  bEl?.addEventListener('input', () => syncFromInputs(false));
+  aEl?.addEventListener('change', () => syncFromInputs(true));
+  bEl?.addEventListener('change', () => syncFromInputs(true));
+  aEl?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') syncFromInputs(true); });
+  bEl?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') syncFromInputs(true); });
+
+  document.getElementById('asSwap')?.addEventListener('click', () => {
+    [stage.a, stage.b] = [stage.b, stage.a];
+    if (aEl) aEl.value = stage.a;
+    if (bEl) bEl.value = stage.b;
+    stage.lastPairKey = pairKey();
+    window.clearTimeout(stage.debounce);
+    void runStage();
+  });
+
+  mEl?.addEventListener('input', () => {
+    stage.markers = mEl.value;
+    if (stage.mode === 'plan') stagePaintPlan();
+    stagePaintMove();
+  });
+
+  const root = document.getElementById('src-target');
+  root?.addEventListener('click', (ev) => {
+    const target = ev.target as HTMLElement | null;
+    if (!target) return;
+    const chBtn = target.closest<HTMLElement>('[data-as-ch]');
+    if (chBtn) {
+      const name = chBtn.dataset.asCh || '';
+      const full = stage.pair;
+      if (!full) return;
+      const all = full.channels.map(c => c.channel);
+      if (ev.shiftKey) {
+        const kept = all.filter(ch => !stage.excluded.has(ch));
+        if (kept.length === 1 && kept[0] === name) stage.excluded.clear();
+        else stage.excluded = new Set(all.filter(ch => ch !== name));
+      } else if (stage.excluded.has(name)) {
+        stage.excluded.delete(name);
+      } else {
+        stage.excluded.add(name);
+      }
+      stage.deleteArm = '';
+      stageApplyExclusions(true);
+      return;
+    }
+    if (target.closest('[data-as-reset]')) {
+      stage.excluded.clear();
+      stageApplyExclusions(true);
+      return;
+    }
+    if (target.closest('[data-as-sep]')) {
+      if (stage.cardA && stage.cardB && stage.cardA.key !== stage.cardB.key) {
+        checkPrefill = { ref: stage.cardA.key, sample: stage.cardB.key };
+        showWorkspaceView('check');
+      }
+      return;
+    }
+    if (target.closest('[data-as-save]')) { stageSaveBrief(); return; }
+    if (target.closest('[data-as-copy]')) { void stageCopySummary(); return; }
+    if (target.closest('[data-as-datasets]')) { showWorkspaceView('datasets'); return; }
+    const open = target.closest<HTMLElement>('[data-as-open]');
+    if (open) {
+      const brief = loadStageBriefs().find(x => x.id === open.dataset.asOpen);
+      if (!brief) return;
+      stage.a = brief.a;
+      stage.b = brief.b;
+      stage.markers = brief.markers || '';
+      stage.excluded = new Set(Array.isArray(brief.excluded) ? brief.excluded : []);
+      stage.lastPairKey = pairKey();
+      if (aEl) aEl.value = stage.a;
+      if (bEl) bEl.value = stage.b;
+      if (mEl) mEl.value = stage.markers;
+      stage.deleteArm = '';
+      void runStage();
+      return;
+    }
+    const del = target.closest<HTMLElement>('[data-as-del]');
+    if (del) {
+      const id = del.dataset.asDel || '';
+      if (stage.deleteArm !== id) {
+        stage.deleteArm = id;
+        stagePaintMove();
+        return;
+      }
+      stage.deleteArm = '';
+      persistStageBriefs(loadStageBriefs().filter(x => x.id !== id));
+      stagePaintMove();
+    }
+  });
+
+  const evidence = document.getElementById('asEvidence');
+  if (evidence && 'ResizeObserver' in window) {
+    new ResizeObserver(() => {
+      if (stage.mode === 'evidence' && document.getElementById('src-target')?.classList.contains('active')) {
+        stageDrawGauge();
+        stageDrawRidge();
+      }
+    }).observe(evidence);
+  }
+}
+
 function renderArrayStage(): void {
   buildSmellCards();
-  if (!stageWired) {
-    stageWired = true;
-    const aEl = document.getElementById('csA') as HTMLInputElement | null;
-    const bEl = document.getElementById('csB') as HTMLInputElement | null;
-    const asmEl = document.getElementById('csAssumption') as HTMLInputElement | null;
-    const inlineInput = document.getElementById('csInlineInput') as HTMLInputElement | null;
-    const canvas = stageCanvas();
-
-    const onSubject = () => {
-      stage.a = aEl?.value || '';
-      stage.b = bEl?.value || '';
-      const token = `${stage.a.trim()}\u0000${stage.b.trim()}`;
-      if (token !== stage.loadedToken && stage.a.trim() && stage.b.trim()) void stageLoadMeasured();
-      else renderStage();
-    };
-    aEl?.addEventListener('input', onSubject);
-    bEl?.addEventListener('input', onSubject);
-    asmEl?.addEventListener('input', () => { stage.assumption = asmEl.value; renderStage(); });
-
-    document.getElementById('csDeclare')?.addEventListener('click', () => stageInlineOpen('declare'));
-    document.getElementById('csImport')?.addEventListener('click', () => {
-      document.getElementById('csFile')?.click();
-    });
-    document.getElementById('csFile')?.addEventListener('change', async (ev) => {
-      const file = (ev.target as HTMLInputElement).files?.[0];
-      if (!file) return;
-      const n = stageImportText(await file.text(), file.name);
-      (ev.target as HTMLInputElement).value = '';
-      renderStage();
-      if (!n) {
-        const move = document.getElementById('csMove');
-        if (move) move.textContent = `Could not read channels from ${file.name}. Expected JSON (channels/sensors array) or CSV with name,a,b,noise,provenance.`;
-      }
-    });
-
-    inlineInput?.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') { ev.preventDefault(); stageInlineSubmit(inlineInput.value); }
-      else if (ev.key === 'Escape') { ev.preventDefault(); stageInlineClose(); drawStage(); }
-    });
-
-    if (canvas) {
-      const pos = (ev: PointerEvent | MouseEvent) => {
-        const r = canvas.getBoundingClientRect();
-        return { x: ev.clientX - r.left, y: ev.clientY - r.top };
-      };
-      canvas.addEventListener('pointerdown', (ev) => {
-        const p = pos(ev);
-        const hit = stageHitTest(p.x, p.y);
-        if (hit) {
-          stage.dragId = hit.id;
-          stage.hoverId = hit.id;
-          canvas.setPointerCapture(ev.pointerId);
-          drawStage();
-        }
-      });
-      canvas.addEventListener('pointermove', (ev) => {
-        const p = pos(ev);
-        stageHoverPixel = p;
-        if (stage.dragId) {
-          const v = stage.vectors.find(x => x.id === stage.dragId);
-          if (v) {
-            const r = canvas.getBoundingClientRect();
-            const S = stageScale(r.width, r.height);
-            const O = stageOrigin(r.width, r.height);
-            const vx = Math.max(-9, Math.min(9, (p.x - O.x) / S));
-            const vy = Math.max(-9, Math.min(9, (O.y - p.y) / S));
-            const sigma = v.noise && v.noise > 0 ? v.noise : 1;
-            v.a = (vx + vy) * sigma / Math.SQRT2;
-            v.b = (vy - vx) * sigma / Math.SQRT2;
-            if (v.tier === 'unknown') v.source = 'declared on stage · provenance unknown';
-            renderStage();
-          }
-          return;
-        }
-        const hit = stageHitTest(p.x, p.y);
-        const next = hit?.id || null;
-        if (next !== stage.hoverId) { stage.hoverId = next; drawStage(); }
-      });
-      const endDrag = () => { if (stage.dragId) { stage.dragId = null; drawStage(); } };
-      canvas.addEventListener('pointerup', endDrag);
-      canvas.addEventListener('pointercancel', endDrag);
-      canvas.addEventListener('pointerleave', () => {
-        stageHoverPixel = null;
-        if (!stage.dragId) { stage.hoverId = null; drawStage(); }
-      });
-      canvas.addEventListener('dblclick', (ev) => {
-        const p = pos(ev);
-        if (!stageHitTest(p.x, p.y)) stageInlineOpen('declare');
-      });
-      canvas.addEventListener('contextmenu', (ev) => {
-        const p = pos(ev);
-        const hit = stageHitTest(p.x, p.y);
-        if (hit) {
-          ev.preventDefault();
-          stage.vectors = stage.vectors.filter(v => v.id !== hit.id);
-          stage.hoverId = null;
-          renderStage();
-        }
-      });
-    }
-
-    window.addEventListener('keydown', (ev) => {
-      if (!stageOpen() || stage.inlineMode !== 'closed') return;
-      const el = document.activeElement;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return;
-      if ((ev.key === 'Delete' || ev.key === 'Backspace') && stage.hoverId) {
-        ev.preventDefault();
-        stage.vectors = stage.vectors.filter(v => v.id !== stage.hoverId);
-        stage.hoverId = null;
-        renderStage();
-      } else if (ev.key === '+' || ev.key === '=') {
-        ev.preventDefault();
-        stageInlineOpen('declare');
-      } else if (ev.key.toLowerCase() === 'm' || ev.key.toLowerCase() === 's' || ev.key.toLowerCase() === 'e') {
-        const v = stage.vectors.find(x => x.id === stage.hoverId);
-        if (v) {
-          stageInlineOpen('tier', v.id);
-          (document.getElementById('csInlineInput') as HTMLInputElement | null)?.focus();
-        }
-      }
-    });
-
-    const wrap = document.getElementById('csStageWrap');
-    if (wrap && 'ResizeObserver' in window) {
-      new ResizeObserver(() => { if (stageOpen()) drawStage(); }).observe(wrap);
+  stageBind();
+  if (!stage.a && !stage.b) {
+    const def = defaultCheckPair();
+    if (def) {
+      const ca = smellCards.find(c => c.key === def.ref);
+      const cb = smellCards.find(c => c.key === def.sample);
+      if (ca && cb) { stage.a = ca.substance; stage.b = cb.substance; }
     }
   }
-
-  if (!stage.a) stage.a = 'fresh olive oil';
-  if (!stage.b) stage.b = 'rancid olive oil';
-  const aEl = document.getElementById('csA') as HTMLInputElement | null;
-  const bEl = document.getElementById('csB') as HTMLInputElement | null;
-  const asmEl = document.getElementById('csAssumption') as HTMLInputElement | null;
-  if (aEl) aEl.value = stage.a;
-  if (bEl) bEl.value = stage.b;
-  if (asmEl) asmEl.value = stage.assumption;
-  const token = `${stage.a.trim()}\u0000${stage.b.trim()}`;
-  if (token !== stage.loadedToken) void stageLoadMeasured();
-  else renderStage();
+  const lib = document.getElementById('asLibraryList');
+  if (lib) lib.innerHTML = smellCards.map(c => `<option value="${esc(c.substance)}"></option>`).join('');
+  const aEl = document.getElementById('asA') as HTMLInputElement | null;
+  const bEl = document.getElementById('asB') as HTMLInputElement | null;
+  const mEl = document.getElementById('asDiff') as HTMLInputElement | null;
+  if (aEl && document.activeElement !== aEl) aEl.value = stage.a;
+  if (bEl && document.activeElement !== bEl) bEl.value = stage.b;
+  if (mEl && document.activeElement !== mEl) mEl.value = stage.markers;
+  stage.lastPairKey = `${stage.a.trim()}\u0000${stage.b.trim()}`;
+  void runStage();
 }
 
 async function renderCheckView(force = false): Promise<void> {

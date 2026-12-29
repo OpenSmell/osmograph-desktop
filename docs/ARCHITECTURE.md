@@ -1,6 +1,6 @@
 # Osmograph Platform Architecture
 
-Status: **draft v0.4 — 2026-12-28.** Living document and alignment record
+Status: **draft v0.5 — 2026-12-29.** Living document and alignment record
 between sessions. Decisions are marked **SETTLED** (agreed, build against
 them) or **OPEN** (strategic forks — decide before the phase that needs
 them). Update this file whenever a decision lands or a phase completes.
@@ -114,9 +114,20 @@ Sensing and actuation are symmetric doors through the same guarded core.
 
 ## Capability planner (target → array) — design
 
-Status: **built as the Array Stage (2026-12-28).** This is the first named
-consumer of the L4 science layer (`src/capability/planner.ts`, wired into
-`src/main.ts`).
+Status: **built as the Capability Brief in the Array Stage (2026-12-29, v0.5).**
+First named consumer of the L4 science layer. The v1 spatial bench (draggable
+σ-vectors, free-form geometry, `4fb4dea`) was rejected as an unusable toy:
+invented geometry, disconnected from the library's real evidence. The rebuilt
+Stage answers the same product question — *can an array make the distinction
+I care about, and if not, what is the next experiment?* — from the user's own
+recordings and the app's leave-one-recording-out gate, and falls back to an
+executable protocol when no data exists.
+
+The reductionist planner design below (Fisher-direction subset search, sensor
+spec database, cost frontier) remains the north star for speculative "what
+array should I buy" queries and lives as an unwired library in
+`src/capability/planner.ts` + `src/capability/compute.ts`. It is not imported
+by the UI.
 
 **Task:** given a target (what the user wants to detect/tell apart/monitor),
 tell them what array to buy — before they spend anything. Honest, actionable,
@@ -167,34 +178,71 @@ or "nothing yet" → fixture plan) → candidates + constraints (specificity
 allowed, cost cap, drift ceiling, power, chip-pick, honest tier shown) →
 curve + verdict + ranked channels + residual confusion.
 
-**One spatial bench (Array Stage, Analyse):**
+**The Capability Brief (Array Stage, Analyse) — built:**
 
-The first draft used a 3-step card form with fixed substance and sensor chip
-lists. Rejected: fixed pickers are orthogonal to the real question, which is
-open-ended ("what is this sample, what differs physically, what in my world
-could resolve it?"). The built interaction is a contrast bench, not a form:
+One page answers the contrast the user typed, with hairlines instead of card
+boxes. Pure logic lives in `src/capability/brief.ts` (Wilson gate math,
+minimum fixture, subset replicates, diagonal projection) and
+`src/capability/sensing.ts` (open-vocabulary marker classes → curated sensing
+principles with cost classes and honest notes).
 
-1. **Free-form contrast line** — any two subjects typed in plain language
-   (samples, batches, concentrations, conditions). Nothing is selected from a
-   fixed list; an optional line declares what differs physically, default
-   `unknown`.
-2. **Direct-manipulation vector stage** — subjects are σ-radius clouds whose
-   distance is `√Fisher`; sensor channels are draggable vectors on the
-   discrimination / common-mode plane. Dragging a tip declares its signed
-   response to A and B; the overlap lens *is* the residual confusion, and a
-   measured bracket shows how much discrimination is still needed.
-3. **Open channel sources** — measured response signatures computed from the
-   user's own matching library recordings (with replicate scatter as noise),
-   imported driver/spec files (JSON/CSV), or vectors declared on the stage.
-   Every vector carries `measured / spec-sheet / curated / unknown`; unknown
-   and missing-noise vectors are drawn as ghosts and excluded from the score.
-4. **One telemetry strip** — separation in σ, verdict, tier census, and the
-   concrete falsifying next move (recording protocol or steering direction).
+1. **Contrast line (free text).** Two subject fields with `<datalist>`
+   suggestions from `smellCards` — typing anything always works. Per-subject
+   meta states `N recordings · M tested · K ch` from the library, or
+   "not in library — protocol below". A `WHAT DIFFERS?` line takes marker
+   compounds (open vocabulary, suggestions) — empty stays unknown.
+2. **Evidence mode** when both subjects resolve to library cards with
+   replicates on the same array. Reuses `smellReplicates` /
+   `separationBetween` / `makeSeparationPair` unchanged, so the Stage and
+   Separability can never disagree:
+   - **Verdict word + gauge**: 95% Wilson lower bound as the conservative
+     bar (30% / 55% zone boundaries drawn), observed held-out accuracy as an
+     open ring above the track. Three gate checks with pass/fail marks —
+     `95% lower ≥ 55%`, `best channel margin ≥ 1.2σ`, `shuffle p ≤ 0.05` —
+     plus the held-out count.
+   - **Evidence ridge**: real replicate rows projected onto the strongest
+     selected channel features (diagonal Fisher score, descriptive only).
+     One dot per saved recording, per-class densities, mean ticks, an
+     `OVERLAP` band or `no overlap`. Labelled "descriptive axis", never a
+     substitute for the verdict statistic.
+   - **Channel anatomy**: every channel as a row with its best feature,
+     effect size on a 0–3σ track with a 1.2σ gate tick, and colour class
+     (good / under gate / silent-dead). **Click drops a channel from the
+     test; shift-click solos it**; the subset is recomputed live through
+     `subsetReplicateSet` → `makeSeparationPair`. Removing dead/duplicate
+     channels legitimately lowers the shuffle p and can flip fragile →
+     separable — shown, not hidden.
+3. **Move column (right)**: `NOW` derives the next action from the actual
+   numbers — e.g. `trialsToReachLower` says how many more recordings would
+   lift the lower bound, and refuses when accuracy itself is below the gate
+   ("more replicates will not fix this"); `WHY` reuses `separationLever`;
+   `CHANNELS` names the carriers, dead weight and under-gate channels;
+   `SENSING GAP` maps the declared markers against the included channels
+   (name-match heuristic or curated principle suggestion; "unverified",
+   "curated guidance, not a measurement"). Actions: **Open in Separability**
+   (prefills the same pair), **Save brief**, **Copy summary** (plain-text
+   manifest with verdict, gate, recordings, best channel, protocol, marker
+   guidance). Saved briefs (`localStorage osmograph.stage.briefs.v1`) store
+   contrast, markers, exclusions, verdict snapshot; reopen restores them,
+   delete needs two clicks.
+4. **Plan mode** when a subject is unrecorded, both are unrecorded, the
+   subjects live on different arrays, or there is nothing to compare. A
+   numbered typographic protocol: **(1) What differs** — marker→principle
+   guidance; **(2) Array** — arrays present in the library (deduped channel
+   signatures, sampled up to 24 recordings) or "none yet"; **(3) Fixture** —
+   at least `minimalGateFixture()` = **3 sessions per subject, 6 total,
+   alternating A/B**, because 2+2 permutation floor is 1/7 and Wilson lower
+   at 4/4 is 51% — stated in the copy; **(4) Gate** — the pass rule, and
+   how a failure separates "record more" from "change the array/preparation".
+5. **Footer telemetry**: array channel list, channels included/dropped,
+   method (`leave-one-out · shuffle p · Wilson 95% lower`), recordings tested,
+   and "stays on this machine".
 
-**Subtraction:** deleted the task picker, fixed substance/candidate chips,
-cost/SNR form fields, frontier chart, ranked-channel bars, and the separate
-residual/honesty cards. Confusion and next move are now geometry plus one
-readout line.
+**Subtraction:** no vector dragging, no invented σ, no free geometry, no
+fixed candidate chips, no separate planner gadget, no false precision.
+Unknown stays unknown; the library's real rows and gates do all the talking.
+**Unwired:** `computePlanner` import removed from `main.ts`; `planner.ts` /
+`compute.ts` remain library code pending a real consumer.
 
 
 ## Settled decisions
@@ -292,7 +340,11 @@ These shape everything downstream; decide before the phase that needs them.
 ## Gaps & debt (tracked, not scheduled)
 
 - Actuation chain L1→L2→L5→L6 (the phases above).
-- L4 science modules have zero consumers.
+- L4 science modules mostly have no UI consumers: `capability/brief.ts` and
+  `capability/sensing.ts` back the Array Stage; `capability/planner.ts`,
+  `capability/compute.ts`, `spectra/`, `cheminformatics/`, `ontology/`,
+  `confounds/`, `report/`, `session/`, `transfer/`, `validate/`, `channels/`,
+  `apps/` await real consumers.
 - Registry/snapshot fence not yet enforced in code (decision 12 is the
   design; audit lands in P6).
 - Debris to delete once confirmed: `tests/app.test.ts`,
@@ -304,7 +356,8 @@ These shape everything downstream; decide before the phase that needs them.
 
 ## Change log
 
-- **2026-12-28 — v0.4:** Array Stage built — replaced the rejected fixed-picker form with a free-form spatial contrast bench, draggable provenance-tagged response vectors, measured seeding from library recordings, open JSON/CSV spec import, and geometry-as-confusion. Planner engine wired in (`computePlanner`).
+- **2026-12-29 — v0.5:** Array Stage rebuilt as the **Capability Brief** (real evidence, not geometry). Evidence mode reuses the library's replicate loader and leave-one-out/permutation gate: verdict + Wilson-lower gauge + three explicit gate checks, descriptive replicate ridge, click-to-drop / shift-click-solo channel anatomy with live subset recomputation, a `NOW` move computed from `trialsToReachLower`, marker→sensing-principle coverage guide, local saved briefs + copyable summary, and prefill handoff to Separability. Plan mode gives the 3-per-class alternating fixture and the gate rule when no data exists. New modules: `src/capability/brief.ts` (+ tests), `src/capability/sensing.ts`; `computePlanner` no longer imported by the UI. SVG `#src-target`/`.cs-*` removed.
+- **2026-12-28 — v0.4:** Array Stage built — replaced the rejected fixed-picker form with a free-form spatial contrast bench, draggable provenance-tagged response vectors, measured seeding from library recordings, open JSON/CSV spec import, and geometry-as-confusion. Planner engine wired in (`computePlanner`). (Rejected and removed in v0.5.)
 - **2026-12-28 — v0.3:** capability planner design captured (target → array, Fisher-direction marginal estimator, 4-parameter sensor spec, LOSO with N<4 honesty, Pareto frontier + knee, residual confusion, Socratic goals ingestion). Implementation calls outstanding.
 
 - **2026-12-25 — v0.2:** purpose, philosophy, problem→layer mapping, value
