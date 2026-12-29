@@ -3267,7 +3267,7 @@ function renderCompareChips() {
   for (const s of compareLoaded) { if (s) for (const c of s.channels) if (!all.includes(c)) all.push(c); }
   if (all.length === 0) { el.innerHTML = ''; return; }
   el.innerHTML = all.map(c =>
-    `<button class="cmp-chip ${activeCompareChannels.includes(c) ? 'on' : 'off'}" data-ch="${c}">${c}</button>`
+    `<button class="cmp-chip ${activeCompareChannels.includes(c) ? 'on' : 'off'}" data-ch="${c}" title="Toggle channel ${escapeHtmlText(c)} in this comparison.">${c}</button>`
   ).join('');
   el.querySelectorAll<HTMLElement>('.cmp-chip').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -3981,10 +3981,10 @@ function renderFleet() {
         ? 'Your rig is connected and streaming on Home. Fleet is where devices stay attached to their source and to the Vial applied to their live stream.'
         : 'USB, local network, or a remote host:port. Fleet is where a device stays attached to its source and to the Vial applied to its live stream.'}</p>
       <div class="fleet-empty-actions">
-        ${connected ? '<button class="mini-btn" id="fleetEmptyHome" type="button">Open Home</button>' : ''}
-        <button class="mini-btn primary" id="fleetEmptyScan" type="button">Scan network</button>
-        <button class="mini-btn" id="fleetEmptyRemote" type="button">Connect remote</button>
-        <button class="mini-btn" id="fleetEmptySmells" type="button">Explore smells →</button>
+        ${connected ? '<button class="mini-btn" id="fleetEmptyHome" type="button" title="Open the core Home instrument view.">Open Home</button>' : ''}
+        <button class="mini-btn primary" id="fleetEmptyScan" type="button" title="Scan the local network for OpenSmell devices.">Scan network</button>
+        <button class="mini-btn" id="fleetEmptyRemote" type="button" title="Connect to a device stream at host:port.">Connect remote</button>
+        <button class="mini-btn" id="fleetEmptySmells" type="button" title="Browse the smell gallery.">Explore smells →</button>
       </div>
     </div>`;
     document.getElementById('fleetBadge')!.style.display = 'none';
@@ -4022,7 +4022,7 @@ function renderFleet() {
       : `<div class="dev-vial-row">
           <span class="dev-vial-label">Apply Vial</span>
           <span class="dev-vial-empty">No Vial with a Home view installed.</span>
-          <button class="mini-btn" type="button" data-fleet-vials="1">Vials →</button>
+          <button class="mini-btn" type="button" data-fleet-vials="1" title="Open installed Vials and domain workspaces.">Vials →</button>
         </div>`;
     return `<div class="device-card">
       <div class="dev-header">
@@ -5014,8 +5014,8 @@ function renderLiveControls(classifiers: ClassifierInfo[]) {
         <option value="">— none —</option>
         ${classifiers.map(c => `<option value="${c.name}" ${c.name === selClass ? 'selected' : ''}>${c.name} (${c.n_classes})</option>`).join('')}
       </select>
-      <button id="liveLoad" ${classifiers.length ? '' : 'disabled'}>Load</button>
-      <button id="liveUnload" ${liveSnapshot?.loaded ? '' : 'disabled'}>Unload</button>
+      <button id="liveLoad" ${classifiers.length ? '' : 'disabled'} title="Load the chosen classifier to classify live sensor input.">Load</button>
+      <button id="liveUnload" ${liveSnapshot?.loaded ? '' : 'disabled'} title="Unload the live classifier and stop live predictions.">Unload</button>
     </div>`;
   const loadBtn = document.getElementById('liveLoad')!;
   const unloadBtn = document.getElementById('liveUnload')!;
@@ -6234,7 +6234,7 @@ async function renderSmellSeparation(): Promise<void> {
     });
     panel.innerHTML = `<div class="sep-head"><span class="sep-title">Would these separate on a new session?</span>
         <span class="sep-head-actions">
-          <button class="mini-btn" id="sepClearSel" type="button">Deselect all</button>
+          <button class="mini-btn" id="sepClearSel" type="button" title="Clear the selected smells and remove this check.">Deselect all</button>
           <span class="coord-tag">incomparable arrays</span>
         </span></div>
       <div class="sep-lever">No channel-for-channel comparison: ${widths.join(' vs ')}. Separation is only meaningful between recordings from the same array width — re-record the missing smell on the same rig to compare them.</div>`;
@@ -6271,7 +6271,7 @@ async function renderSmellSeparation(): Promise<void> {
       <div class="sep-diff-copy">
         <div class="sep-diff-names">${escapeHtmlText(names)}</div>
         <div>Signed difference on the same array. Outward means the sample is higher; inward means lower. This is not a chemical ID and it does not transfer to another rig.</div>
-        <button class="mini-btn" id="sepOpenCheck" type="button">Open in Separability →</button>
+        <button class="mini-btn" id="sepOpenCheck" type="button" title="Open this pair in Separability's Check bench with the verdict and gate.">Open in Separability →</button>
       </div>
     </div>`;
   }
@@ -6280,7 +6280,7 @@ async function renderSmellSeparation(): Promise<void> {
     <div class="sep-head">
       <span class="sep-title">Would these separate on a new session?</span>
       <span class="sep-head-actions">
-        <button class="mini-btn" id="sepClearSel" type="button">Deselect all</button>
+        <button class="mini-btn" id="sepClearSel" type="button" title="Clear the selected smells and remove this check.">Deselect all</button>
         <span class="coord-tag">${chosen.length} smells · ${pairs.length} pair${pairs.length === 1 ? '' : 's'} · worst first</span>
       </span>
     </div>
@@ -6628,9 +6628,9 @@ async function renderSmellGallery(): Promise<void> {
         <b>Nothing in the library yet.</b>
         Start with a real sample, download a public corpus, or import a CSV.
         <div class="smells-empty-actions">
-          <button class="mini-btn primary" id="smellEmptyPlayground" type="button">Replay a sample</button>
-          <button class="mini-btn" id="smellEmptyGetData" type="button">Download data</button>
-          <button class="mini-btn" id="smellEmptyImport" type="button">Import a file</button>
+          <button class="mini-btn primary" id="smellEmptyPlayground" type="button" title="Replay a real SmellNet recording without a connected rig.">Replay a sample</button>
+          <button class="mini-btn" id="smellEmptyGetData" type="button" title="Open Datasets to download a public recording corpus.">Download data</button>
+          <button class="mini-btn" id="smellEmptyImport" type="button" title="Import a CSV recording from this computer.">Import a file</button>
         </div>
       </div>`;
       document.getElementById('smellEmptyPlayground')?.addEventListener('click', () => { void openPlayground(); });
@@ -6640,7 +6640,7 @@ async function renderSmellGallery(): Promise<void> {
       grid.innerHTML = `<div class="smells-empty">
         <b>No smells match that.</b>
         Try a shorter search, or clear the filters to see the whole library.
-        <div style="margin-top:10px"><button class="mini-btn" id="smellClearFilters" type="button">Clear search and filters</button></div>
+        <div style="margin-top:10px"><button class="mini-btn" id="smellClearFilters" type="button" title="Reset the search and all gallery filters.">Clear search and filters</button></div>
       </div>`;
       document.getElementById('smellClearFilters')?.addEventListener('click', resetSmellFilters);
     }

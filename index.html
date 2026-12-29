@@ -4213,46 +4213,46 @@
       <span class="logo">OSMOGRAPH</span>
       <div class="connection-group">
         <div class="status-dot" id="statusDot"></div>
-        <select id="modeSelect" style="width:70px">
+        <select id="modeSelect" style="width:70px" title="Connection transport: Serial (USB), WiFi, or BLE.">
           <option value="serial">Serial</option>
           <option value="wifi">WiFi</option>
           <option value="ble">BLE</option>
         </select>
-        <select id="portSelect" style="width:140px">
+        <select id="portSelect" style="width:140px" title="Serial port of the connected e-nose board.">
           <option value="">Select port...</option>
         </select>
-        <select id="baudSelect" style="width:72px">
+        <select id="baudSelect" style="width:72px" title="Serial baud rate — must match the firmware (default 115200).">
           <option value="115200" selected>115200</option>
           <option value="921600">921600</option>
           <option value="230400">230400</option>
           <option value="57600">57600</option>
           <option value="9600">9600</option>
         </select>
-        <input type="text" id="wifiAddr" placeholder="192.168.4.1:8080" autocomplete="off"
+        <input type="text" id="wifiAddr" placeholder="192.168.4.1:8080" autocomplete="off" title="WiFi address of the device as host:port."
           style="width:130px;display:none;background:var(--bg-2);border:1px solid var(--border);border-radius:4px;color:var(--text-1);font-size:11px;padding:3px 6px" />
         <select id="wifiScan" title="Auto-detect e-nose on the network (mDNS _osmograph._tcp)" style="width:150px;display:none;background:var(--bg-2);border:1px solid var(--border);border-radius:4px;color:var(--text-1);font-size:11px;padding:3px 6px">
           <option value="">Auto-detect e-nose ↻</option>
         </select>
-        <select id="bleSelect" style="width:190px;display:none">
+        <select id="bleSelect" style="width:190px;display:none" title="Bluetooth Low Energy devices found nearby.">
           <option value="">Scan for devices ↻</option>
         </select>
         <button class="icon-btn" id="refreshBtn" title="Refresh ports / scan BLE">↻</button>
         <button id="flashQuick" title="Flash / update the OpenSmell firmware on your board (one-click, like the Python app)">⚡ Flash</button>
-        <button class="green" id="connectBtn">Connect</button>
+        <button class="green" id="connectBtn" title="Connect to the selected board; click again to disconnect.">Connect</button>
         <button id="detectBtn" title="Auto-detect board">Detect</button>
         <span id="connMsg" class="conn-msg"></span>
-        <button id="recordBtn">● Record</button>
+        <button id="recordBtn" title="Open the phase-recording dialog to record a new smell on the connected rig.">● Record</button>
       </div>
     </header>
 
     <!-- Tab Bar — jobs, not implementation buckets.
          Home | Explore | Analyse | Vials | Fleet, then utilities. -->
     <nav class="tabbar">
-      <button class="tab-btn active" data-tab="dashboard">Home</button>
-      <button class="tab-btn" data-tab="explore">Explore</button>
-      <button class="tab-btn" data-tab="analyse">Analyse</button>
-      <button class="tab-btn" data-tab="vials">Vials</button>
-      <button class="tab-btn" data-tab="rig">Fleet <span class="badge" id="fleetBadge" style="display:none">0</span></button>
+      <button class="tab-btn active" data-tab="dashboard" title="Live graph, readings, and status for the connected rig.">Home</button>
+      <button class="tab-btn" data-tab="explore" title="Smells, recordings, and datasets.">Explore</button>
+      <button class="tab-btn" data-tab="analyse" title="Compare, Separability, and Train on saved recordings.">Analyse</button>
+      <button class="tab-btn" data-tab="vials" title="Installed and available Vials (apps, protocols) and the Aromatory.">Vials</button>
+      <button class="tab-btn" data-tab="rig" title="Manage connected and networked devices.">Fleet <span class="badge" id="fleetBadge" style="display:none">0</span></button>
       <button class="tab-btn utility-btn" id="settingsBtn" data-tab="settings" type="button" title="Settings — hardware, calibration, firmware">⚙ Settings</button>
       <button class="tab-btn utility-btn" id="commandBtn" type="button" title="Command palette (Ctrl+K)">⌘K</button>
       <button class="tab-btn utility-btn" id="guideBtn" type="button" title="Field guide (?)">? Guide</button>
@@ -4308,7 +4308,7 @@
             <span class="vial-takeover-fill"></span>
             <span class="vial-home-stage-lock">host-owned data · sandboxed UI · unsigned</span>
             <a class="text-link" id="vialTakeoverSource" target="_blank" rel="noopener noreferrer" hidden></a>
-            <button class="mini-btn" type="button" id="vialTakeoverWorkspace">Workspace</button>
+            <button class="mini-btn" type="button" id="vialTakeoverWorkspace" title="Open the installed Vial's full workspace.">Workspace</button>
             <button class="mini-btn primary" type="button" id="vialTakeoverExit" title="Return Home to the live instrument (Esc)">Exit vial view</button>
           </div>
           <div class="vial-host-truth" aria-label="Instrument-owned status">
@@ -4498,20 +4498,20 @@
                   <button class="mini-btn primary" id="smellCapture" title="Capture a smell with a connected rig">● Capture</button>
                   <span class="smells-selection" id="smellSelectionBar" hidden>
                     <span class="coord-tag" id="smellSelStamp">0 selected</span>
-                    <button class="mini-btn" id="smellCompare" disabled>Compare</button>
-                    <button class="mini-btn" id="smellClearSel" type="button">Deselect all</button>
+                    <button class="mini-btn" id="smellCompare" disabled title="Open Compare for the selected smells (needs at least two).">Compare</button>
+                    <button class="mini-btn" id="smellClearSel" type="button" title="Clear the smell selection.">Deselect all</button>
                   </span>
                 </div>
               </div>
               <div class="smells-toolbar">
                 <input id="smellSearch" class="smells-search" type="search" placeholder="Search smells…" autocomplete="off" aria-label="Search smells" />
                 <div class="smell-chips" id="smellChips" role="group" aria-label="Filter smells">
-                  <button class="smell-chip active" type="button" data-smell-filter="all">All</button>
-                  <button class="smell-chip" type="button" data-smell-filter="ready">Ready to check</button>
-                  <button class="smell-chip" type="button" data-smell-filter="needs">Needs analysis</button>
-                  <button class="smell-chip" type="button" data-smell-filter="multi">Multiple arrays</button>
+                  <button class="smell-chip active" type="button" data-smell-filter="all" title="Show every smell in the library.">All</button>
+                  <button class="smell-chip" type="button" data-smell-filter="ready" title="Smells with at least two recordings available for a Separability check.">Ready to check</button>
+                  <button class="smell-chip" type="button" data-smell-filter="needs" title="Smells with recordings not yet analysed for quality.">Needs analysis</button>
+                  <button class="smell-chip" type="button" data-smell-filter="multi" title="Smells recorded on more than one channel layout — they cannot be compared directly across arrays.">Multiple arrays</button>
                 </div>
-                <select id="smellSort" class="smells-sort" aria-label="Sort smells">
+                <select id="smellSort" class="smells-sort" aria-label="Sort smells" title="Sort the smell gallery.">
                   <option value="recordings">Most recordings</option>
                   <option value="name">Name A–Z</option>
                   <option value="quality">Best quality</option>
@@ -4679,7 +4679,7 @@
                       <span class="hint">Choose which installed Vial owns Home. Core Home shows the instrument.</span>
                     </div>
                     <select id="homeVialSelect" aria-label="Home Vial"></select>
-                    <button id="homeVialCore" class="mini-btn" type="button">Use core Home</button>
+                    <button id="homeVialCore" class="mini-btn" type="button" title="Switch back to the core Home instrument view.">Use core Home</button>
                   </div>
                   <div id="domainInstalledList" class="domain-area"></div>
                 </div>
@@ -4688,8 +4688,8 @@
                   <div id="domainUrlBar" class="domain-url-bar" hidden>
                     <div class="domain-url-row">
                       <input id="domainUrlInput" type="url" spellcheck="false" autocomplete="off" placeholder="https://raw.githubusercontent.com/you/your-vial/main/vial.json" aria-label="Domain Vial manifest URL" />
-                      <button id="domainUrlInstall" class="mini-btn primary" type="button">Validate &amp; install</button>
-                      <button id="domainUrlCancel" class="mini-btn" type="button">Cancel</button>
+                      <button id="domainUrlInstall" class="mini-btn primary" type="button" title="Fetch, validate, and install the Vial from this URL after the checks pass.">Validate &amp; install</button>
+                      <button id="domainUrlCancel" class="mini-btn" type="button" title="Close without installing.">Cancel</button>
                     </div>
                     <div id="domainUrlStatus" class="domain-url-status">HTTPS only. The manifest runs through the same local policy gate as a file import.</div>
                   </div>
@@ -4718,12 +4718,12 @@
               <span id="libFilterStamp" class="coord-tag">0 records</span>
             </div>
             <div class="lib-toolbar">
-              <button id="libImport">Import</button>
-              <button id="libImportFolder">Import Folder</button>
+              <button id="libImport" title="Import one or more CSV recordings into the library.">Import</button>
+              <button id="libImportFolder" title="Import a folder of CSV recordings, with subfolders grouped as substances.">Import Folder</button>
               <button id="libTransform" title="Open saved transform pipelines for a derived recording">Transform</button>
-              <button id="libConvert">Export .osmell</button>
-              <button id="libRefresh">Refresh</button>
-              <input type="text" id="libSearch" placeholder="Search substance, label..." />
+              <button id="libConvert" title="Export the selected recordings as .osmell bundles.">Export .osmell</button>
+              <button id="libRefresh" title="Reload the recordings folder.">Refresh</button>
+              <input type="text" id="libSearch" placeholder="Search substance, label..." title="Search recordings by substance, label, or file name." />
             </div>
             <div class="lib-table-wrap">
               <table>
@@ -4754,12 +4754,12 @@
             <div class="inspector-section">
               <h4>Actions</h4>
               <div style="display:flex;flex-wrap:wrap;gap:6px">
-                <button id="inspRename">✎ Rename</button>
-                <button id="inspAnalyze">Analyze</button>
-                <button id="inspExport">Export</button>
-                <button id="inspReplay">▶ Replay</button>
-                <button id="inspTrim">✂ Trim</button>
-                <button id="inspDelete" style="color:var(--red)">Delete</button>
+                <button id="inspRename" title="Rename this recording.">✎ Rename</button>
+                <button id="inspAnalyze" title="Run the 7-factor quality analysis on this recording.">Analyze</button>
+                <button id="inspExport" title="Export a CSV copy of this recording.">Export</button>
+                <button id="inspReplay" title="Open this recording in the replay viewer.">▶ Replay</button>
+                <button id="inspTrim" title="Cut this recording into a new derived recording without changing the original.">✂ Trim</button>
+                <button id="inspDelete" style="color:var(--red)" title="Delete this recording from the library.">Delete</button>
               </div>
             </div>
             <div class="inspector-section" id="inspHealthSection">
@@ -4851,15 +4851,15 @@
               <span class="replay-tag">REPLAY</span>
             </h2>
             <div class="replay-controls">
-              <select id="replaySession" style="width:230px">
+              <select id="replaySession" title="Choose a saved recording to replay." style="width:230px">
                 <option value="">Select a session...</option>
               </select>
-              <button id="replayLoad" class="green">Load ↻</button>
+              <button id="replayLoad" class="green" title="Load the selected recording into the replay view.">Load ↻</button>
               <button id="replayRewind" title="Jump to start">⏮</button>
               <button id="replayStepBack" title="Step back one sample">◀</button>
-              <button id="replayPlay">▶ Play</button>
+              <button id="replayPlay" title="Play or pause the replay.">▶ Play</button>
               <button id="replayFastForward" title="Fast-forward">▶▶</button>
-              <select id="replaySpeed" style="width:70px">
+              <select id="replaySpeed" title="Replay speed." style="width:70px">
                 <option value="0.5">0.5×</option>
                 <option value="1" selected>1×</option>
                 <option value="2">2×</option>
@@ -4872,7 +4872,7 @@
           </div>
           <div class="replay-body">
             <div class="replay-inline-controls">
-              <input type="range" id="replayScrub" min="0" max="1000" value="0" style="flex:1" />
+              <input type="range" id="replayScrub" min="0" max="1000" value="0" style="flex:1" title="Scrub through the recording timeline." />
               <span id="replayTime" style="font-size:10px;color:var(--text-3);min-width:110px;text-align:right">00:00 / 00:00</span>
             </div>
             <div class="canvas-wrap replay-canvas">
@@ -4996,8 +4996,8 @@
               <p>To compare two 30-second exposures: add <code>trim.range</code> with <code>start=5,end=35</code>, then <code>smooth.movavg</code> with <code>window=5</code>, then <code>response.ratio</code>. Preview each one and save the derived <code>.osmell</code>. The original recordings stay untouched.</p>
             </details>
             <div class="form-row">
-              <button id="recipeNew" class="mini-btn primary">New transform pipeline</button>
-              <button id="recipeRefresh" class="mini-btn">Refresh</button>
+              <button id="recipeNew" class="mini-btn primary" title="Create a new saved transform pipeline.">New transform pipeline</button>
+              <button id="recipeRefresh" class="mini-btn" title="Reload saved pipelines and available steps.">Refresh</button>
             </div>
           </div>
 
@@ -5009,11 +5009,11 @@
             <div id="recSteps" style="margin:6px 0"></div>
             <div class="hint" style="margin:2px 0 6px">Params: <b>start=0,end=30</b> for trim · <b>window=5</b> · <b>alpha=0.3</b> · <b>z=3</b> · <b>method=0|1</b>. Channel blank = all channels.</div>
             <div class="form-row">
-              <button id="recAddStep" class="mini-btn">+ Step</button>
-              <button id="recAddTrim" class="mini-btn" type="button">✂ Trim preset</button>
-              <button id="recRun" class="mini-btn primary">Preview result</button>
-              <button id="recSave" class="mini-btn">Save pipeline</button>
-              <button id="recCancel" class="mini-btn">Cancel</button>
+              <button id="recAddStep" class="mini-btn" title="Add a step to the pipeline.">+ Step</button>
+              <button id="recAddTrim" class="mini-btn" type="button" title="Add a trim step using the current start/end defaults.">✂ Trim preset</button>
+              <button id="recRun" class="mini-btn primary" title="Run the pipeline on the source recording and preview the result without saving.">Preview result</button>
+              <button id="recSave" class="mini-btn" title="Save this pipeline so it can be reused.">Save pipeline</button>
+              <button id="recCancel" class="mini-btn" title="Close the editor without saving.">Cancel</button>
             </div>
             <div id="recMsg" class="hint" style="min-height:14px"></div>
           </div>
@@ -5022,7 +5022,7 @@
             <div class="form-row" style="align-items:baseline">
               <h3 style="margin:0">Result</h3>
               <span id="recipeResultMeta" class="hint" style="margin-left:auto"></span>
-              <button id="recSaveResult" class="mini-btn" style="margin-left:8px">Save .osmell</button>
+              <button id="recSaveResult" class="mini-btn" style="margin-left:8px" title="Save the transformed preview as a new .osmell recording; the source is unchanged.">Save .osmell</button>
             </div>
             <p class="hint" style="margin:0 0 4px">This preview is the transformed result. Save .osmell adds it to Recordings as a new file; the source is unchanged.</p>
             <canvas id="recipeChart" style="width:100%;height:230px;display:block;margin:8px 0"></canvas>
@@ -5054,11 +5054,11 @@
               </div>
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <button id="comparePick" class="mini-btn" type="button">Pick in Explore →</button>
+              <button id="comparePick" class="mini-btn" type="button" title="Go to Explore to choose the recordings to compare.">Pick in Explore →</button>
               <div class="compare-modes" id="compareModes">
-                <button class="cmp-mode active" data-mode="overlay">Overlay</button>
-                <button class="cmp-mode" data-mode="delta">Δ vs ref</button>
-                <button class="cmp-mode" data-mode="heatmap">Similarity</button>
+                <button class="cmp-mode active" data-mode="overlay" title="Overlay normalized responses of the selected recordings, channel by channel.">Overlay</button>
+                <button class="cmp-mode" data-mode="delta" title="Show each selected recording minus the chosen reference recording.">Δ vs ref</button>
+                <button class="cmp-mode" data-mode="heatmap" title="Pearson correlation between selected recordings over their shared channels and time.">Similarity</button>
               </div>
             </div>
           </div>
@@ -5067,7 +5067,7 @@
             <span class="cmp-chips" id="compareChs"></span>
             <span class="cc-sep"></span>
             <span class="cc-label cmp-ref-hide" id="cmpRefLabel" style="display:none">Reference:</span>
-            <select id="compareRef" class="cmp-ref-hide" style="display:none"></select>
+            <select id="compareRef" class="cmp-ref-hide" style="display:none" title="Reference recording used by the Δ vs ref mode."></select>
             <span style="flex:1"></span>
             <span class="coord-tag" id="compareCount"></span>
           </div>
@@ -5102,8 +5102,8 @@
                 refuses to blend recordings from different arrays.
               </p>
               <div class="compare-empty-actions">
-                <button id="compareEmptyTry" class="mini-btn primary" type="button">Get data →</button>
-                <button id="compareEmptyPick" class="mini-btn" type="button">Browse Explore →</button>
+                <button id="compareEmptyTry" class="mini-btn primary" type="button" title="Open Datasets to download a corpus.">Get data →</button>
+                <button id="compareEmptyPick" class="mini-btn" type="button" title="Go to Explore to choose the recordings to compare.">Browse Explore →</button>
               </div>
               <div class="hint">
                 Nothing is preloaded. Fetch a corpus from Explore → Datasets, or connect a rig.
@@ -5149,8 +5149,8 @@
                 <div class="train-field"><label>Min quality /100</label><input type="number" id="trainMinQuality" min="0" max="100" step="5" value="0" title="Skip recordings below this quality (0-100); 0 = include all" /></div>
                 <button id="trainStarter" title="Pick a balanced set from your downloaded SmellNet recordings and train immediately">Use downloaded SmellNet</button>
                 <button id="trainSep" title="Open the separability check — do this before training">Separability</button>
-                <button id="trainBtn" class="green">Train</button>
-                <button id="trainRefresh">Refresh</button>
+                <button id="trainBtn" class="green" title="Train a classifier on the ticked recordings using leave-one-recording-out scoring.">Train</button>
+                <button id="trainRefresh" title="Reload the recordings list.">Refresh</button>
               </div>
               <div class="train-table-wrap">
                 <table>
@@ -5189,12 +5189,12 @@
             <span class="fleet-summary" id="fleetSummary">No devices</span>
             <div style="flex:1"></div>
             <button id="fleetRemote" title="Connect to a device over WiFi by host:port">Remote</button>
-            <button id="fleetScan">Scan Network</button>
+            <button id="fleetScan" title="Scan the local network for OpenSmell devices.">Scan Network</button>
           </div>
           <div class="fleet-remote" id="fleetRemotePanel" hidden>
-            <input id="fleetRemoteAddr" type="text" placeholder="host:port · e.g. 192.168.1.42:8080" autocomplete="off" />
-            <button id="fleetRemoteConnect" class="green" type="button">Connect</button>
-            <button id="fleetRemoteCancel" type="button">Cancel</button>
+            <input id="fleetRemoteAddr" type="text" placeholder="host:port · e.g. 192.168.1.42:8080" autocomplete="off" title="Device stream endpoint as host:port." />
+            <button id="fleetRemoteConnect" class="green" type="button" title="Connect to the device at this host:port.">Connect</button>
+            <button id="fleetRemoteCancel" type="button" title="Close the remote connection form.">Cancel</button>
             <span id="fleetRemoteMsg">HTTPS is not used here — this is the device stream endpoint.</span>
           </div>
           <div class="fleet-grid hud-panel" id="fleetGrid"></div>
@@ -5237,7 +5237,7 @@
               <div class="sys-conn-state" id="sysConnState"><span class="sys-dot"></span>Scanning for serial ports…</div>
               <div class="sys-port-list" id="sysPortList"><div class="hint">Scanning…</div></div>
               <div class="form-row" style="margin-top:10px">
-                <button id="sysRefreshPorts">Refresh List</button>
+                <button id="sysRefreshPorts" title="Rescan serial ports.">Refresh List</button>
                 <span class="hint">The titlebar carries the same link: Connect / Disconnect.</span>
               </div>
             </div>
@@ -5245,7 +5245,7 @@
               <h3>Channels</h3>
               <div class="form-row">
                 <label>Expected Channels</label>
-                <input type="number" id="sysChannels" value="0" min="0" max="128" style="width:60px" />
+                <input type="number" id="sysChannels" value="0" min="0" max="128" style="width:60px" title="Expected number of channels; 0 lets the device declare it." />
                 <span class="hint">0 = auto-detect from device</span>
               </div>
             </div>
@@ -5258,7 +5258,7 @@
               <h3>Active Preset</h3>
               <div class="form-row">
                 <label>Preset</label>
-                <select id="sysPreset">
+                <select id="sysPreset" title="Choose the channel-name preset for the rig.">
                   <option value="auto" selected>Auto — detect from device</option>
                   <option value="3-sensor-food">3-Sensor Food</option>
                   <option value="4-sensor-safety">4-Sensor Safety</option>
@@ -5269,7 +5269,7 @@
               <div id="presetDetail" style="margin-top:8px"></div>
               <div class="form-row" style="margin-top:10px">
                 <label>Channel Names</label>
-                <input type="text" id="channelNamesInput" placeholder="e.g. MQ-135, MQ-3, CH3, CH4" style="flex:1;min-width:0" />
+                <input type="text" id="channelNamesInput" placeholder="e.g. MQ-135, MQ-3, CH3, CH4" style="flex:1;min-width:0" title="Comma-separated channel names; leave empty to use the preset or device names." />
               </div>
               <div class="hint">Comma-separated names for your rig (auto-detected when empty).</div>
             </div>
@@ -5290,7 +5290,7 @@
             <div class="card">
               <div class="form-row" style="margin-bottom:8px">
                 <label style="flex:1"><strong>Auto-discover from hardware</strong></label>
-                <select id="sensorAutoDiscover" style="max-width:180px">
+                <select id="sensorAutoDiscover" style="max-width:180px" title="Read sensor IDs from slot EEPROM/I²C when supported; manual mapping is the current path.">
                   <option value="off">Off — manual mapping only</option>
                   <option value="on">On — read sensor ID from slot EEPROM / I²C</option>
                 </select>
@@ -5298,7 +5298,7 @@
               </div>
               <div id="sensorMappingTable" style="display:grid;gap:4px"></div>
               <div class="form-row" style="margin-top:10px">
-                <button id="sensorMappingApply">Apply Mappings</button>
+                <button id="sensorMappingApply" title="Apply the per-slot sensor mapping to live and saved data.">Apply Mappings</button>
                 <span class="hint" id="sensorMappingStatus" style="align-self:center"></span>
               </div>
             </div>
@@ -5553,7 +5553,7 @@ Confidence: 97.3%</div>
               <h3>Detection Sensitivity</h3>
               <div class="form-row">
                 <label>How different («it smells different», by how much)</label>
-                <input type="range" id="detSensitivity" min="0.2" max="5" step="0.1" value="1" style="flex:1;max-width:200px" />
+                <input type="range" id="detSensitivity" min="0.2" max="5" step="0.1" value="1" style="flex:1;max-width:200px" title="Anomaly threshold: above 1× flags smaller deviations, below 1× needs a larger one." />
                 <span id="detSensitivityVal">1.0×</span>
               </div>
               <div id="detStatus" class="hint" style="margin-top:6px">
@@ -5623,12 +5623,12 @@ Confidence: 97.3%</div>
                 <label>Device & tools</label>
                 <span id="fwToolchain" style="font-size:10px;color:var(--text-3);min-width:0;overflow-wrap:anywhere">checking…</span>
               </div>
-              <button id="flashBtn" class="green" style="margin-top:8px">Flash Firmware</button>
+              <button id="flashBtn" class="green" style="margin-top:8px" title="Build firmware for this rig and upload it to the board.">Flash Firmware</button>
               <div class="progress-track" id="flashProgress" style="display:none;margin-top:8px"><div class="progress-fill" id="flashBar" style="width:0%"></div></div>
               <div style="font-size:10px;color:var(--text-3);margin-top:4px;overflow-wrap:anywhere" id="flashStatus"></div>
               <div style="display:flex;gap:6px;margin-top:8px">
-                <button id="readMacBtn" style="flex:1">Read MAC</button>
-                <button id="eraseBtn" style="flex:1">Erase Flash</button>
+                <button id="readMacBtn" style="flex:1" title="Read the board's MAC address.">Read MAC</button>
+                <button id="eraseBtn" style="flex:1" title="Erase the board flash (irreversible; firmware will need reflashing).">Erase Flash</button>
               </div>
               <div class="board-note">FLASH TARGET: ESP32 (DEVKIT-V1 / WROOM-32) or Arduino UNO. The generator builds for these two boards; other boards aren't supported yet.</div>
             </div>
@@ -5639,7 +5639,7 @@ Confidence: 97.3%</div>
               <div class="form-row"><label>Channel count</label><input type="number" id="cpCount" value="6" min="1" max="12" /></div>
               <div style="font-size:10px;color:var(--text-3);margin-top:2px" id="cpPinsHint">auto-assigns GPIO 32, 33, 34, 35, 25, 26</div>
               <div class="form-row"><label>Sensor names (comma-separated)</label><input type="text" id="cpSensors" placeholder="MQ-135, MQ-3, …" autocomplete="off" /></div>
-              <button id="cpSave" style="margin-top:8px">Save Preset</button>
+              <button id="cpSave" style="margin-top:8px" title="Save this channel count and sensor-name list as a rig preset.">Save Preset</button>
               <div id="cpList" style="margin-top:10px"></div>
             </div>
             <div class="card">
@@ -5662,9 +5662,9 @@ Confidence: 97.3%</div>
               <div class="burnin-status" id="burninStatus" style="font-size:11px;color:var(--text-3);margin-top:6px">Not started</div>
               <div class="form-row" style="margin-top:10px">
                 <label>Duration (hours)</label>
-                <input type="number" id="burninHours" value="24" min="1" max="168" style="width:60px" />
-                <button id="burninStart" class="green">Start</button>
-                <button id="burninReset" class="blue">Reset</button>
+                <input type="number" id="burninHours" value="24" min="1" max="168" style="width:60px" title="Burn-in length in hours (1–168; new MOX sensors typically 24–48 h)." />
+                <button id="burninStart" class="green" title="Start or resume the burn-in timer.">Start</button>
+                <button id="burninReset" class="blue" title="Clear the burn-in timer and elapsed time.">Reset</button>
               </div>
             </div>
           </div>
@@ -5683,8 +5683,8 @@ Confidence: 97.3%</div>
             <div class="card">
               <h3>Export</h3>
               <div class="form-row">
-                <button id="dataExportCSV">Export Labeled Data (CSV)</button>
-                <button id="dataSubmitCommons">Submit Labeled Data to Vetting</button>
+                <button id="dataExportCSV" title="Export the labelled recordings as one CSV file.">Export Labeled Data (CSV)</button>
+                <button id="dataSubmitCommons" title="Submit labelled recordings to the local vetting queue for Data Commons.">Submit Labeled Data to Vetting</button>
               </div>
               <p class="hint" style="margin-top:6px">Submitting sends the current labeled data through automated quality checks into the Data Hub review queue below.</p>
             </div>
@@ -5697,7 +5697,7 @@ Confidence: 97.3%</div>
               </p>
               <div class="form-row">
                 <label>Scope</label>
-                <select id="resetScope">
+                <select id="resetScope" title="Choose what Reset &amp; Forget clears.">
                   <option value="recordings" selected>Recordings (library CSV sessions)</option>
                   <option value="settings">Settings (presets, names, calibration &amp; profile)</option>
                   <option value="all">Everything (recordings + settings)</option>
@@ -5708,7 +5708,7 @@ Confidence: 97.3%</div>
                 <input type="text" id="resetConfirm" placeholder="RESET" autocomplete="off" spellcheck="false" style="flex:1;min-width:0;font-family:var(--font-mono)" />
               </div>
               <div class="form-row" style="margin-top:6px">
-                <button id="resetDo" disabled>Reset &amp; Forget</button>
+                <button id="resetDo" disabled title="Delete the selected data and settings; this cannot be undone.">Reset &amp; Forget</button>
                 <span class="hint" id="resetStatus" style="align-self:center"></span>
               </div>
             </div>
@@ -5877,7 +5877,7 @@ Confidence: 97.3%</div>
       <div id="recSetup">
         <h3>New Phase Recording</h3>
         <label>Substance
-          <input id="recSubstance" list="substanceList" placeholder="e.g. coffee, garlic…" autocomplete="off" />
+          <input id="recSubstance" list="substanceList" placeholder="e.g. coffee, garlic…" autocomplete="off" title="Name of the substance or sample being recorded." />
         </label>
         <datalist id="substanceList">
           <option value="coffee"></option>
@@ -5889,9 +5889,9 @@ Confidence: 97.3%</div>
           <option value="room air"></option>
         </datalist>
         <div class="phase-times">
-          <label>Baseline (s)<input id="recBaseline" type="number" value="30" min="0" step="5" /></label>
-          <label>Exposure (s)<input id="recExposure" type="number" value="60" min="0" step="5" /></label>
-          <label>Recovery (s)<input id="recRecovery" type="number" value="30" min="0" step="5" /></label>
+          <label>Baseline (s)<input id="recBaseline" type="number" value="30" min="0" step="5" title="Clean-air baseline before the sample arrives, in seconds." /></label>
+          <label>Exposure (s)<input id="recExposure" type="number" value="60" min="0" step="5" title="Time the sample is at the intake, in seconds." /></label>
+          <label>Recovery (s)<input id="recRecovery" type="number" value="30" min="0" step="5" title="Clean-air recovery after removing the sample, in seconds." /></label>
         </div>
         <div class="protocol-seq" id="protocolSeq">
           <span class="ps-phase">1 · Baseline <b id="psBaseline">30s</b></span>
@@ -5903,8 +5903,8 @@ Confidence: 97.3%</div>
           <span class="ps-hint">Keep the sample near the intake during Exposure.</span>
         </div>
         <div class="modal-actions">
-          <button id="recModalClose">Close</button>
-          <button class="green" id="recStart">Start Recording</button>
+          <button id="recModalClose" title="Close without recording.">Close</button>
+          <button class="green" id="recStart" title="Start the baseline → exposure → recovery recording.">Start Recording</button>
         </div>
       </div>
       <div id="recLive" style="display:none">
@@ -5917,8 +5917,8 @@ Confidence: 97.3%</div>
             <span id="recSamples"></span>
           </div>
           <div class="rp-actions">
-            <button class="red" id="recCancel">Cancel</button>
-            <button class="green" id="recStop">Stop & Save</button>
+            <button class="red" id="recCancel" title="Abort this recording without saving.">Cancel</button>
+            <button class="green" id="recStop" title="Stop early and save what has been recorded.">Stop &amp; Save</button>
           </div>
         </div>
       </div>
@@ -6018,12 +6018,12 @@ Confidence: 97.3%</div>
       <h3>Save check</h3>
       <p class="hint" style="margin:0">Name this result so you can reopen it from Separability.</p>
       <label for="checkSaveName">Name
-        <input id="checkSaveName" type="text" maxlength="80" autocomplete="off" />
+        <input id="checkSaveName" type="text" maxlength="80" autocomplete="off" title="Name shown in Saved checks under Separability." />
       </label>
       <div id="checkSaveError" class="hint" style="display:none;color:var(--red)">Give the check a name.</div>
       <div class="modal-actions">
-        <button id="checkSaveCancel" class="mini-btn" type="button">Cancel</button>
-        <button id="checkSaveConfirm" class="mini-btn primary" type="button">Save check</button>
+        <button id="checkSaveCancel" class="mini-btn" type="button" title="Cancel without saving.">Cancel</button>
+        <button id="checkSaveConfirm" class="mini-btn primary" type="button" title="Save this check result.">Save check</button>
       </div>
     </div>
   </div>
@@ -6041,7 +6041,7 @@ Confidence: 97.3%</div>
           <span id="sdPos" class="coord-tag">1 / 1</span>
           <button id="sdNext" class="mini-btn" type="button" title="Next smell (→)">→</button>
           <button id="sdRandom" class="mini-btn" type="button" title="Open a random smell">⚄</button>
-          <button id="sdClose" class="mini-btn" type="button">Close</button>
+          <button id="sdClose" class="mini-btn" type="button" title="Close this smell detail.">Close</button>
         </div>
       </div>
       <div class="sd-print-wrap">
@@ -6078,12 +6078,12 @@ Confidence: 97.3%</div>
         </div>
       </div>
       <div class="modal-actions">
-        <button id="sdAll" class="mini-btn" type="button">All recordings</button>
-        <button id="sdCopy" class="mini-btn" type="button">Copy summary</button>
-        <button id="sdRecipe" class="mini-btn" type="button">How computed</button>
-        <button id="sdCheck" class="mini-btn" type="button">Separability with…</button>
-        <button id="sdCompare" class="mini-btn" type="button">Compare replicates</button>
-        <button id="sdCard" class="mini-btn primary" type="button">Save card</button>
+        <button id="sdAll" class="mini-btn" type="button" title="Show all recordings of this smell in Explore.">All recordings</button>
+        <button id="sdCopy" class="mini-btn" type="button" title="Copy a plain-text summary of this smell's fingerprint and evidence.">Copy summary</button>
+        <button id="sdRecipe" class="mini-btn" type="button" title="Show how this smell's response and nearest-neighbour evidence were computed.">How computed</button>
+        <button id="sdCheck" class="mini-btn" type="button" title="Open Separability with this smell as the reference.">Separability with…</button>
+        <button id="sdCompare" class="mini-btn" type="button" title="Open Compare with this smell's recordings.">Compare replicates</button>
+        <button id="sdCard" class="mini-btn primary" type="button" title="Download a PNG card for this smell.">Save card</button>
       </div>
     </div>
   </div>
@@ -6094,7 +6094,7 @@ Confidence: 97.3%</div>
     <aside class="guide-drawer" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
       <div class="guide-head">
         <h2 id="guideTitle">Field Guide</h2>
-        <button id="guideClose" class="mini-btn" type="button">Close</button>
+        <button id="guideClose" class="mini-btn" type="button" title="Close the Field Guide.">Close</button>
       </div>
       <div class="guide-tools">
         <input id="guideSearch" type="search" placeholder="Search the guide — check, vial, ethylene, licence…" autocomplete="off" />
@@ -6114,7 +6114,7 @@ Confidence: 97.3%</div>
     <div class="command-box" role="dialog" aria-modal="true" aria-label="Command palette">
       <div class="command-head">
         <span class="coord-tag">Command</span>
-        <input id="commandInput" type="search" placeholder="Jump to… try “fermentation”, “check”, or “guide”" autocomplete="off" />
+        <input id="commandInput" type="search" placeholder="Jump to… try “fermentation”, “check”, or “guide”" autocomplete="off" title="Type to jump to a surface, smell, or guide section." />
       </div>
       <div id="commandList" class="command-list"></div>
       <div class="command-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div>
