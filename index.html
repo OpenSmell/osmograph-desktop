@@ -5225,6 +5225,7 @@
             <div class="sys-nav-item" data-sys="firmware">Firmware</div>
             <div class="sys-nav-item" data-sys="burnin">Burn-In</div>
             <div class="sys-nav-item" data-sys="data">Data Storage</div>
+            <div class="sys-nav-item" data-sys="streaming">Streaming Output</div>
             <div class="sys-nav-item" data-sys="updates">Updates<span class="nav-badge" id="updatesNavBadge" hidden>NEW</span></div>
             <div class="sys-nav-item" data-sys="about">About</div>
           </div>
@@ -5743,6 +5744,36 @@ Confidence: 97.3%</div>
               </div>
               <div id="hfFiles" style="margin-top:8px;font-size:11px;color:var(--text-3)">
                 No files listed. Enter a dataset and click List.
+              </div>
+            </div>
+          </div>
+
+          <!-- Streaming Panel -->
+          <div class="sys-panel" id="sys-streaming">
+            <h2>Streaming Output</h2>
+            <p class="hint" style="margin-bottom:12px">
+              Stream live, normalized sensor readings ([0,1] per channel + clipping
+              flags) over a local TCP socket. External consumers — Prima-Lux / OPU,
+              robots, debug tools — connect to the listening port and receive
+              newline-delimited JSON frames, one per reading.
+            </p>
+            <div class="card">
+              <h3>Stream Control</h3>
+              <div class="form-row">
+                <label>Port</label>
+                <input type="number" id="streamPort" value="8765" min="1024" max="65535" style="width:100px" title="TCP port to listen on for streaming output." />
+                <span id="streamStatus" style="flex:1;font-size:11px;color:var(--text-3)">Stopped</span>
+              </div>
+              <div class="form-row" style="margin-top:8px">
+                <button id="streamStart" class="mini-btn" title="Start the TCP streaming listener.">Start Streaming</button>
+                <button id="streamStop" class="mini-btn" disabled title="Stop the streaming listener and disconnect clients.">Stop</button>
+              </div>
+              <div class="hint" style="margin-top:6px">Consumers connect to <code>ws://localhost:&lt;port&gt;</code> (TCP, newline-delimited JSON). Frame: <code>{t_ms, seq, channels, clipped, sample_rate_hz}</code>.</div>
+            </div>
+            <div class="card">
+              <h3>Frame Format</h3>
+              <div class="form-row">
+                <pre style="font-size:10px;color:var(--text-2);margin:0;background:var(--bg-2);padding:8px;border-radius:4px;overflow-x:auto">{ "t_ms": 1704067200000, "seq": 42, "channels": [0.12, 0.87, 0.03, 0.45, 0.91, 0.00], "clipped": [false, false, false, false, true, false], "sample_rate_hz": 10 }</pre>
               </div>
             </div>
           </div>

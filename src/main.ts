@@ -15,6 +15,7 @@ import * as VialProfile from './vialProfile';
 import { fetchVialRegistry, type RegistryVialEntry } from './vialRegistry';
 import { GUIDE_SECTIONS, guideSection } from './guide';
 import { projectReplicates, subsetReplicateSet, trialsToReachLower, wilsonLower95 } from './capability/brief';
+import { streamingStart, streamingStop, streamingStatus, type StreamingStatus } from './streaming';
 
 // Read a design token from :root once; canvas code must not re-hardcode the
 // same colors the CSS already owns, or a future theme change silently forks.
@@ -12422,6 +12423,66 @@ resetDoEl?.addEventListener('click', async () => {
     resetDoEl.disabled = false;
   }
 });
+
+// === Streaming Output (Phase 2.1) ===
+let streamingPoll: ReturnType<typeof setInterval> | null = null;
+
+async function updateStreamingUI(): Promise<void> {
+  try {
+    const status = await streamingStatus();
+    const startBtn = document.getElementById('streamStart') as HTMLButtonElement | null;
+    const stopBtn = document.getElementById('streamStop') as HTMLButtonElement | null;
+    const statusEl = document.getElementById('streamStatus') as HTMLElement | null;
+    if (startBtn) startBtn.disabled = status.enabled;
+    if (stopBtn) stopBtn.disabled = !status.enabled;
+    if (statusEl) {
+      statusEl.textContent = status.enabled ? `Streaming on port ${status.port} (${status.clients} client(s))` : 'Stopped';
+      statusEl.style.color = status.enabled ? 'var(--green)' : 'var(--text-3)';
+    }
+  } catch {
+    // Tauri command may not be registered if backend isn't rebuilt yet — ignore.
+  }
+}
+
+function startStreamingPoll(): void {
+  if (streamingPoll) return;
+  streamingPoll = setInterval(() => { void updateStreamingUI(); }, 2000);
+}
+
+function stopStreamingPoll(): void {
+  if (streamingPoll) { clearInterval(streamingPoll); streamingPoll = null; }
+}
+
+document.getElementById('streamStart')?.addEventListener('click', async () => {
+  const portEl = document.getElementById('streamPort') as HTMLInputElement | null;
+  const port = portEl ? Number(portEl.value) || 8765 : 8765;
+  try {
+    await streamingStart(port);
+    startStreamingPoll();
+    await updateStreamingUI();
+  } catch (e) {
+    const statusEl = document.getElementById('streamStatus') as HTMLElement | null;
+    if (statusEl) { statusEl.textContent = `Start failed: ${e}`; statusEl.style.color = 'var(--red)'; }
+  }
+});
+
+document.getElementById('streamStop')?.addEventListener('click', async () => {
+  try {
+    await streamingStop();
+    stopStreamingPoll();
+    await updateStreamingUI();
+  } catch (e) {
+    const statusEl = document.getElementById('streamStatus') as HTMLElement | null;
+    if (statusEl) { statusEl.textContent = `Stop failed: ${e}`; statusEl.style.color = 'var(--red)'; }
+  }
+});
+
+// Poll status when the Settings tab is open so the UI reflects backend state.
+document.querySelector('.sys-nav-item[data-sys="streaming"]')?.addEventListener('click', () => {
+  startStreamingPoll();
+  void updateStreamingUI();
+});
+
 
 // === Data Hub — review queue ===
 function hubDataDir(): string {

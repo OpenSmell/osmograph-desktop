@@ -12,6 +12,10 @@ mod invariant;
 mod openpom;
 mod validations;
 
+// Streaming output (Phase 2.1): local TCP server emitting normalized
+// per-channel readings ([0,1] + clipping flags) for OPU/robot consumers.
+mod streaming;
+
 use data::{
     count_numeric_fields, parse_osm_line, recordings_dir, now_secs, CsvRecorder, SessionIndex,
     SessionRecord, SampleValidator, MAX_CHANNELS,
@@ -28,8 +32,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager, State};
 use std::thread;
+use tokio::sync::mpsc;
+use tokio::io::AsyncReadExt;
 
 use crate::observability::audit_rig;
+
 use opensmell::{
     AdaptiveAnomalyDetector, FailSafeSystem, LabelingSystem, PoisoningDetector,
     DetectionResult, AccuracyImprovement, DetectorState, LabelingStats,
@@ -83,6 +90,10 @@ pub struct AppState {
     pub live_classifier: Arc<Mutex<opensmell::LiveClassifier>>,
     /// In-flight dataset downloads keyed by filename, so the UI can pause/cancel.
     pub dataset_downloads: Arc<Mutex<std::collections::HashMap<String, Arc<data::dataset_io::DownloadControl>>>>,
+    /// Streaming output state (Phase 2.1): TCP listener, port, clients, seq.
+    pub streaming: Arc<Mutex<streaming::StreamingState>>,
+    /// Shutdown broadcast channel for the streaming listener task.
+    pub streaming_shutdown: Arc<Mutex<streaming::StreamingShutdown>>,
 }
 
 impl Default for AppState {
@@ -121,6 +132,8 @@ impl Default for AppState {
             last_channels: Arc::new(Mutex::new(Vec::new())),
             live_classifier: Arc::new(Mutex::new(opensmell::LiveClassifier::new())),
             dataset_downloads: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            streaming: Arc::new(Mutex::new(streaming::StreamingState::default())),
+            streaming_shutdown: Arc::new(Mutex::new(streaming::StreamingShutdown::default())),
         }
     }
 }
@@ -1169,7 +1182,145 @@ fn ingest_reading_with_failsafe(
         }
     }
 
+    // Broadcast the reading to all connected streaming clients (OPU, robots,
+    // any real-time consumer). This runs on every sample so external systems
+    // see the same live data the desktop app visualizes.
+    {
+        let t_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_millis() as u64;
+        let mut streaming = state.streaming.lock().map_err(|e| e.to_string())?;
+        let clipped: Vec<bool> = reading.iter().map(|&v| v >= 4095.0).collect(); // 12-bit ADC rail
+        streaming::broadcast_reading(&mut *streaming, &reading, &clipped, t_ms, 10.0);
+    }
+
     Ok(result)
+}
+
+// === Streaming output (Phase 2.1) ===
+
+/// Start the TCP streaming listener on the given port. All live readings are
+/// broadcast as newline-delimited JSON to connected clients.
+#[tauri::command]
+fn streaming_start(
+    state: State<AppState>,
+    port: u16,
+) -> Result<String, String> {
+    let mut streaming = state.streaming.lock().map_err(|e| e.to_string())?;
+    if streaming.listener.is_some() {
+        return Ok(format!("streaming already running on port {}", streaming.port.unwrap_or(0)));
+    }
+
+        // Fresh shutdown channel for this session.
+    let shutdown = streaming::StreamingShutdown::default();
+    let shutdown_rx = shutdown.tx.subscribe();
+
+    // Clone the streaming state Arc so the listener task can lock it to push
+    // new clients and read existing ones (same vec broadcast_reading uses).
+    let state_streaming_clone = state.streaming.clone();
+    let mut shutdown_for_task = shutdown_rx;
+
+    let handle = tokio::spawn(async move {
+        // Run the accept loop inline (no separate start_listener needed for now).
+        let addr = std::net::SocketAddr::from(([0, 0, 0, 0], port));
+        let listener = match tokio::net::TcpListener::bind(addr).await {
+            Ok(l) => l,
+            Err(_e) => {
+                let _ = state_streaming_clone.lock().map_err(|_| ()).map(|mut s| {
+                    s.listener = None;
+                    s.port = None;
+                });
+                return;
+            }
+        };
+
+        loop {
+            tokio::select! {
+                _ = shutdown_for_task.recv() => {
+                    return;
+                }
+                result = listener.accept() => {
+                    match result {
+                        Ok((stream, addr)) => {
+                            let _ = stream.set_nodelay(true);
+                            let (tx, _rx) = mpsc::unbounded_channel::<String>();
+                            {
+                                let mut s = match state_streaming_clone.lock() {
+                                    Ok(s) => s,
+                                    Err(_) => return,
+                                };
+                                s.clients.push(streaming::StreamingClient { tx, addr });
+                            }
+                            let state_for_read = state_streaming_clone.clone();
+                            let client_addr = addr;
+                            tokio::spawn(async move {
+                                let mut buf = [0u8; 1024];
+                                let mut stream = stream;
+                                loop {
+                                    match stream.read(&mut buf).await {
+                                        Ok(0) => break,
+                                        Ok(_) => {}
+                                        Err(_) => break,
+                                    }
+                                }
+                                let mut s = match state_for_read.lock() {
+                                    Ok(s) => s,
+                                    Err(_) => return,
+                                };
+                                s.clients.retain(|c| c.addr != client_addr);
+                            });
+                        }
+                        Err(_) => continue,
+                    }
+                }
+            }
+        }
+    });
+
+    streaming.listener = Some(handle.abort_handle());
+    streaming.port = Some(port);
+    streaming.seq = 0;
+
+    // Store the shutdown sender so stop can trigger it.
+    {
+        let mut shutdown_guard = state.streaming_shutdown.lock().map_err(|e| e.to_string())?;
+        *shutdown_guard = streaming::StreamingShutdown { tx: shutdown.tx };
+    }
+
+    Ok(format!("streaming started on port {port}"))
+}
+
+/// Stop the TCP streaming listener and disconnect all clients.
+#[tauri::command]
+fn streaming_stop(state: State<AppState>) -> Result<String, String> {
+    let mut streaming = state.streaming.lock().map_err(|e| e.to_string())?;
+    if let Some(handle) = streaming.listener.take() {
+        handle.abort();
+    }
+    streaming.port = None;
+    streaming.clients.clear();
+    streaming.seq = 0;
+
+    // Signal shutdown to the listener task.
+    {
+        let shutdown_guard = state.streaming_shutdown.lock().map_err(|e| e.to_string())?;
+        let _ = shutdown_guard.tx.send(());
+    }
+
+    Ok("streaming stopped".to_string())
+}
+
+/// Return streaming status: enabled, port, client count.
+#[tauri::command]
+fn streaming_status(state: State<AppState>) -> Result<serde_json::Value, String> {
+    let streaming = state.streaming.lock().map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "enabled": streaming.listener.is_some(),
+        "port": streaming.port,
+        "clients": streaming.clients.len(),
+        "seq": streaming.seq,
+    }))
 }
 
 // === User Feedback ===
@@ -4216,6 +4367,9 @@ pub fn run() {    env_logger::init();
             read_mac,
             ingest_reading,
             ingest_reading_with_failsafe,
+            streaming_start,
+            streaming_stop,
+            streaming_status,
             label_sample,
             get_labeling_stats,
             get_detector_state,
