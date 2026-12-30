@@ -14,6 +14,7 @@ import * as VialRuntime from './vialRuntime';
 import * as VialProfile from './vialProfile';
 import { fetchVialRegistry, type RegistryVialEntry } from './vialRegistry';
 import { GUIDE_SECTIONS, guideSection } from './guide';
+import { ActuationGrantStore } from './actuation';
 import { projectReplicates, subsetReplicateSet, trialsToReachLower, wilsonLower95 } from './capability/brief';
 import { streamingStart, streamingStop, streamingStatus, type StreamingStatus } from './streaming';
 
@@ -6933,6 +6934,18 @@ const CHECK_STORAGE_KEY = 'osmograph.checks.v1';
 let checkCurrent: CheckCurrent | null = null;
 let checkToken = 0;
 let checkPrefill: { ref?: string; sample?: string } | null = null;
+
+let actuationStore: ActuationGrantStore | null = null;
+function actuationStoreInstance(): ActuationGrantStore {
+  if (!actuationStore) {
+    try {
+      actuationStore = new ActuationGrantStore(localStorage);
+    } catch {
+      // localStorage unavailable; actuation disabled.
+    }
+  }
+  return actuationStore!;
+}
 
 function loadSavedChecks(): SavedCheck[] {
   try {
